@@ -1,9 +1,67 @@
 .bank-balance-6pw1 {
-  background-color: var(--dr-zeta);
-  border: 1px solid rgba(var(--dr-eta-rgb), 0.1);
-  border-radius: 1.5rem;
-  box-shadow: 0 0.2rem 0.4rem rgba(var(--dr-beta-rgb), 0.2);
-  padding: var(--dr-spacing-4);
+  grid-column: 1 / -1;
+
+  .bank-balance-6pw1__tabs {
+    display: flex;
+    align-items: center;
+    gap: var(--dr-spacing-2);
+    padding: var(--dr-spacing-2) 0;
+    border-bottom: 1px solid rgba(var(--dr-eta-rgb), 0.1);
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  .bank-balance-6pw1__tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: none;
+    border: none;
+    border-radius: 1rem;
+    padding: var(--dr-spacing-1) var(--dr-spacing-2);
+    color: rgba(var(--dr-beta-rgb), 0.5);
+    font-size: var(--dr-font-size-5);
+    font-weight: var(--dr-font-weight-6);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    cursor: pointer;
+    transition: background-color 0.2s ease, color 0.2s ease;
+
+    &:hover {
+      color: var(--dr-delta);
+    }
+
+    &.active {
+      background-color: rgba(var(--dr-delta-rgb), 0.1);
+      color: var(--dr-delta);
+      font-weight: var(--dr-font-weight-7);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--dr-delta);
+      outline-offset: 2px;
+    }
+  }
+
+  .bank-balance-6pw1__card {
+    margin-top: var(--dr-spacing-2);
+    background-color: var(--dr-zeta);
+    border: 1px solid rgba(var(--dr-eta-rgb), 0.1);
+    border-radius: 1.5rem;
+    box-shadow: 0 0.2rem 0.4rem rgba(var(--dr-beta-rgb), 0.2);
+    padding: var(--dr-spacing-4);
+  }
+
+  .bank-balance-6pw1__content {
+    flex: 1;
+    min-width: 0;
+  }
 
   .bank-balance-6pw1__header {
     display: flex;

@@ -845,7 +845,12 @@ export const UpcomingBills = (props) => {
   const renderTimelineItem = (item) =>
     item.type === "today" ? (
       <li key='today-marker' className='upcoming-bills-5xk3__today-marker'>
-        You are here · {formatDay(item.date)}
+        <span className='upcoming-bills-5xk3__today-date' aria-hidden='true'>
+          {item.date.getDate()}
+        </span>
+        <span className='upcoming-bills-5xk3__today-label'>
+          You are here · {formatDay(item.date)}
+        </span>
       </li>
     ) : item.type === "income"
       ? renderIncomeRow(item.income)

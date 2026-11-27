@@ -113,9 +113,30 @@
     text-transform: uppercase;
     letter-spacing: 0.05em;
     white-space: nowrap;
-    padding-left: 4.4rem;
+  }
 
-    &::before,
+  .upcoming-bills-5xk3__today-date {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 3.6rem;
+    height: 3.6rem;
+    border: 2px solid var(--dr-delta);
+    border-radius: 50%;
+    background: var(--dr-zeta);
+    color: var(--dr-delta);
+    font-size: var(--dr-font-size-5);
+    font-weight: var(--dr-font-weight-8);
+    letter-spacing: normal;
+  }
+
+  .upcoming-bills-5xk3__today-label {
+    display: flex;
+    align-items: center;
+    gap: var(--dr-spacing-2);
+    flex: 1;
+
     &::after {
       content: "";
       height: 1px;

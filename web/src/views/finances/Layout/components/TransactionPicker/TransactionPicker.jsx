@@ -1,6 +1,6 @@
 import { API_GET_PLAID_TRANSACTIONS } from "@constants";
 import { Button, Input, Modal } from "@ds";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useGet } from "@utils";
 
 // styles
@@ -24,13 +24,14 @@ const formatDate = (dateString) => {
  * as text and amounts as a dollar substring ("12" or "12.99").
  *
  * Props: open, onClose, onSelect(txn), onUnlink (optional — renders an Unlink footer button),
- * title. Mount it only while open so the transactions refetch every time.
+ * title and initialQuery. Mount it only while open so the transactions refetch every time.
  * ******************************************************************************************************
  */
 export const TransactionPicker = (props) => {
-  const { open, onClose, onSelect, onUnlink, title = "Link a transaction" } = props;
+  const { open, onClose, onSelect, onUnlink, initialQuery = "", title = "Link a transaction" } = props;
 
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
+  const searchRef = useRef(null);
 
   const transactions = useGet({ url: API_GET_PLAID_TRANSACTIONS + "?limit=200" });
   const list = useMemo(
@@ -54,15 +55,32 @@ export const TransactionPicker = (props) => {
   return (
     <Modal open={open} onClose={onClose} title={title} zIndex={16}>
       <div className='transaction-picker-9qw1'>
-        <Input
-          onChange={(e) => setQuery(e.target.value)}
-          className='transaction-picker-9qw1__search'
-          placeholder='Filter by name or amount…'
-          autoComplete='off'
-          value={query}
-          type='text'
-          autoFocus
-        />
+        <div className='transaction-picker-9qw1__search-wrap'>
+          <Input
+            ref={searchRef}
+            onChange={(e) => setQuery(e.target.value)}
+            className='transaction-picker-9qw1__search'
+            placeholder='Filter by name or amount…'
+            aria-label='Filter transactions by name or amount'
+            autoComplete='off'
+            value={query}
+            type='text'
+            autoFocus
+          />
+          {query && (
+            <button
+              className='transaction-picker-9qw1__clear'
+              onClick={() => {
+                setQuery("");
+                searchRef.current?.focus();
+              }}
+              aria-label='Clear transaction filter'
+              type='button'
+            >
+              ×
+            </button>
+          )}
+        </div>
 
         {transactions.loading && list.length === 0 ? (
           <p className='transaction-picker-9qw1__empty'>Loading…</p>

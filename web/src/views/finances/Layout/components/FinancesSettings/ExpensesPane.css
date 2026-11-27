@@ -138,6 +138,12 @@
     font-size: var(--dr-font-size-5);
   }
 
+  .expenses-pane-4rt8__linked {
+    color: rgba(var(--dr-beta-rgb), 0.7);
+    font-size: var(--dr-font-size-5);
+    overflow-wrap: anywhere;
+  }
+
   .expenses-pane-4rt8__amount {
     flex-shrink: 0;
     color: var(--dr-beta);

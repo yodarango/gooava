@@ -238,9 +238,13 @@ export const ExpensesPane = (props) => {
                         </span>
                         <span className='expenses-pane-4rt8__meta'>
                           {expense.category} · {recurringSummary(expense)}
-                          {expense.linked_label ? ` · auto-pay: ${expense.linked_label}` : ""}
                           {expense.notes ? ` · ${expense.notes}` : ""}
                         </span>
+                        {expense.linked_label && (
+                          <span className='expenses-pane-4rt8__linked'>
+                            Linked transaction: {expense.linked_label}
+                          </span>
+                        )}
                       </div>
 
                       <span className='expenses-pane-4rt8__amount'>
@@ -291,6 +295,7 @@ export const ExpensesPane = (props) => {
         <TransactionPicker
           open
           title={`Link "${linkingFor.label}" to a transaction`}
+          initialQuery={linkingFor.linked_label || ""}
           onClose={() => setLinkingFor(null)}
           onSelect={(txn) =>
             linkExpense.post({ id: linkingFor.id, transaction_id: txn.transaction_id })

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // ExpenseOccurrence is one concrete bill (a row in expense_occurrences) for an expense.
@@ -183,11 +184,11 @@ func ListExpenseOccurrences(userID uint, fromDate, toDate string) ([]ExpenseOccu
 * AutoPayLinkedOccurrences marks every unpaid occurrence of an expense the user explicitly
 * linked to a transaction (expenses.linked_label) as paid when a synced transaction matches
 * that label — the link is the user's standing confirmation, so no review is needed. Each
-* occurrence gets the earliest still-unused transaction on/after its due date. Returns the
-* ids of the occurrences that were auto-paid.
+* settled transaction is matched to its nearest bill date, before or after the due date.
+* Returns the ids of the occurrences that were auto-paid.
 **************************************************************************************/
 func AutoPayLinkedOccurrences(userID uint) ([]int64, error) {
-	occurrences, err := listUnpaidOccurrenceRows(userID, "", "", true)
+	occurrences, err := listOccurrenceRows(userID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -232,9 +233,21 @@ func AutoPayLinkedOccurrences(userID uint) ([]int64, error) {
 * as paying another occurrence is never proposed twice.
 **************************************************************************************/
 func ListPastDueOccurrences(userID uint, fromDate, toDate string) ([]PastDueOccurrence, error) {
-	rows, err := listUnpaidOccurrenceRows(userID, fromDate, toDate, false)
+	rows, err := listOccurrenceRows(userID, false)
 	if err != nil {
 		return nil, err
+	}
+	if fromDate != "" || toDate != "" {
+		found := false
+		for i := range rows {
+			if !rows[i].Paid && (fromDate == "" || rows[i].DueOn >= fromDate) && (toDate == "" || rows[i].DueOn <= toDate) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return []PastDueOccurrence{}, nil
+		}
 	}
 
 	transactions, err := listMatchCandidates(userID)
@@ -250,6 +263,9 @@ func ListPastDueOccurrences(userID uint, fromDate, toDate string) ([]PastDueOccu
 
 	occurrences := make([]PastDueOccurrence, 0, len(rows))
 	for _, row := range rows {
+		if row.Paid || (fromDate != "" && row.DueOn < fromDate) || (toDate != "" && row.DueOn > toDate) {
+			continue
+		}
 		occurrence := PastDueOccurrence{
 			ExpenseOccurrence: ExpenseOccurrence{
 				Id:        row.Id,
@@ -365,54 +381,46 @@ func HasPaidExpenseOccurrencesBefore(userID uint, beforeDate string) (bool, erro
 	return true, nil
 }
 
-// unpaidOccurrenceRow is an unpaid occurrence joined with its expense's matching labels.
-type unpaidOccurrenceRow struct {
+// occurrenceMatchRow includes paid dates so old transactions cannot pay later bills.
+type occurrenceMatchRow struct {
 	Id           int64
 	ExpenseID    int64
 	DueOn        string
 	Amount       float64
+	Paid         bool
 	ExpenseLabel string
 	LinkedLabel  string
 }
 
 /**************************************************************************************
-* listUnpaidOccurrenceRows loads the user's unpaid occurrences (oldest due date first)
-* joined with their expense's label and linked label. fromDate/toDate bound the due date
-* ("" = unbounded); linkedOnly keeps only occurrences of explicitly linked expenses.
+* listOccurrenceRows loads the user's occurrences, including paid ones, with matching
+* labels. linkedOnly keeps only occurrences of explicitly linked expenses.
 **************************************************************************************/
-func listUnpaidOccurrenceRows(userID uint, fromDate, toDate string, linkedOnly bool) ([]unpaidOccurrenceRow, error) {
+func listOccurrenceRows(userID uint, linkedOnly bool) ([]occurrenceMatchRow, error) {
 	query := `
-		SELECT eo.id, eo.expense_id, DATE_FORMAT(eo.due_on, '%Y-%m-%d'), eo.amount,
+		SELECT eo.id, eo.expense_id, DATE_FORMAT(eo.due_on, '%Y-%m-%d'), eo.amount, eo.paid,
 		       e.label, COALESCE(e.linked_label, '')
 		FROM expense_occurrences eo
 		JOIN expenses e ON e.id = eo.expense_id
-		WHERE eo.user_id = ? AND eo.paid = 0
+		WHERE eo.user_id = ?
 	`
 	args := []interface{}{userID}
 	if linkedOnly {
 		query += " AND e.linked_label IS NOT NULL AND e.linked_label <> ''"
 	}
-	if fromDate != "" {
-		query += " AND eo.due_on >= ?"
-		args = append(args, fromDate)
-	}
-	if toDate != "" {
-		query += " AND eo.due_on <= ?"
-		args = append(args, toDate)
-	}
 	query += " ORDER BY eo.due_on, eo.id"
 
 	rows, err := ModelsRepo.DB.Conn.Query(query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("could not list unpaid expense occurrences: %w", err)
+		return nil, fmt.Errorf("could not list expense occurrences for matching: %w", err)
 	}
 	defer rows.Close()
 
-	occurrences := make([]unpaidOccurrenceRow, 0)
+	occurrences := make([]occurrenceMatchRow, 0)
 	for rows.Next() {
-		var row unpaidOccurrenceRow
-		if err := rows.Scan(&row.Id, &row.ExpenseID, &row.DueOn, &row.Amount, &row.ExpenseLabel, &row.LinkedLabel); err != nil {
-			return nil, fmt.Errorf("could not scan unpaid expense occurrence: %w", err)
+		var row occurrenceMatchRow
+		if err := rows.Scan(&row.Id, &row.ExpenseID, &row.DueOn, &row.Amount, &row.Paid, &row.ExpenseLabel, &row.LinkedLabel); err != nil {
+			return nil, fmt.Errorf("could not scan expense occurrence for matching: %w", err)
 		}
 		occurrences = append(occurrences, row)
 	}
@@ -477,39 +485,73 @@ func listUsedTransactionIDs(userID uint) (map[string]bool, error) {
 }
 
 /**************************************************************************************
-* matchTransactionsToOccurrences greedily pairs each occurrence (oldest due date first)
-* with the earliest still-unused transaction on/after its due date whose merchant or name
-* equals one of the occurrence's labels (case-insensitive). linkedOnly restricts matching
-* to the user-linked label — that is the only pairing allowed to happen without the
-* user's confirmation.
+* matchTransactionsToOccurrences considers each unused transaction and its closest
+* matching bill date, regardless of whether the payment was early or late. Paid or
+* already-matched dates block reassignment to a more distant bill. Equidistant dates
+* prefer an available bill, then the earlier due date and lower occurrence id.
+* linkedOnly restricts matching to the user-linked label — the only pairing allowed
+* to happen without the user's confirmation.
 **************************************************************************************/
-func matchTransactionsToOccurrences(occurrences []unpaidOccurrenceRow, transactions []OccurrenceTransactionMatch, used map[string]bool, linkedOnly bool) map[int64]*OccurrenceTransactionMatch {
+func matchTransactionsToOccurrences(occurrences []occurrenceMatchRow, transactions []OccurrenceTransactionMatch, used map[string]bool, linkedOnly bool) map[int64]*OccurrenceTransactionMatch {
+	dueDates := make([]time.Time, len(occurrences))
+	validDates := make([]bool, len(occurrences))
+	for i := range occurrences {
+		date, err := time.Parse("2006-01-02", occurrences[i].DueOn)
+		if err == nil {
+			dueDates[i], validDates[i] = date, true
+		}
+	}
 	taken := make(map[string]bool, len(used))
 	for id := range used {
 		taken[id] = true
 	}
-
 	matches := make(map[int64]*OccurrenceTransactionMatch)
-	for _, occurrence := range occurrences {
-		labels := map[string]bool{}
-		if occurrence.LinkedLabel != "" {
-			labels[normalizeLabel(occurrence.LinkedLabel)] = true
+	for i := range transactions {
+		txn := &transactions[i]
+		if txn.TransactionID == "" || taken[txn.TransactionID] {
+			continue
 		}
-		if !linkedOnly {
-			labels[normalizeLabel(occurrence.ExpenseLabel)] = true
+		txnDate, err := time.Parse("2006-01-02", txn.Date)
+		if err != nil {
+			continue
 		}
-
-		for i := range transactions {
-			txn := &transactions[i]
-			if taken[txn.TransactionID] || txn.Date < occurrence.DueOn {
+		name, merchant := normalizeLabel(txn.Name), normalizeLabel(txn.MerchantName)
+		best := -1
+		var bestDistance time.Duration
+		for j, occurrence := range occurrences {
+			if !validDates[j] {
 				continue
 			}
-			if !labels[normalizeLabel(txn.MerchantName)] && !labels[normalizeLabel(txn.Name)] {
+			linked := normalizeLabel(occurrence.LinkedLabel)
+			expense := normalizeLabel(occurrence.ExpenseLabel)
+			matchesLabel := func(label string) bool {
+				return label != "" && (label == name || label == merchant)
+			}
+			if !matchesLabel(linked) && (linkedOnly || !matchesLabel(expense)) {
 				continue
 			}
-			matches[occurrence.Id] = txn
+			distance := txnDate.Sub(dueDates[j])
+			if distance < 0 {
+				distance = -distance
+			}
+			_, alreadyMatched := matches[occurrence.Id]
+			available := !occurrence.Paid && !alreadyMatched
+			if best >= 0 {
+				bestOccurrence := occurrences[best]
+				_, bestMatched := matches[bestOccurrence.Id]
+				bestAvailable := !bestOccurrence.Paid && !bestMatched
+				if distance > bestDistance || (distance == bestDistance &&
+					(available == bestAvailable && (occurrence.DueOn > bestOccurrence.DueOn ||
+						(occurrence.DueOn == bestOccurrence.DueOn && occurrence.Id >= bestOccurrence.Id)) ||
+						!available && bestAvailable)) {
+					continue
+				}
+			}
+			best, bestDistance = j, distance
+		}
+		if best >= 0 && !occurrences[best].Paid && matches[occurrences[best].Id] == nil {
+			matches[occurrences[best].Id] = txn
 			taken[txn.TransactionID] = true
-			break
 		}
 	}
 
@@ -576,4 +618,3 @@ func UpdateExpenseOccurrenceAmount(userID uint, id int64, amount float64) (bool,
 
 	return rowsAffected > 0, nil
 }
-

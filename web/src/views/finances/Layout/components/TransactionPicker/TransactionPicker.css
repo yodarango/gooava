@@ -3,8 +3,41 @@
   flex-direction: column;
   gap: var(--dr-spacing-3);
 
+  .transaction-picker-9qw1__search-wrap {
+    position: relative;
+  }
+
   .transaction-picker-9qw1__search {
     width: 100%;
+    padding-right: 4rem;
+  }
+
+  .transaction-picker-9qw1__clear {
+    position: absolute;
+    top: 50%;
+    right: var(--dr-spacing-2);
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 3rem;
+    height: 3rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: rgba(var(--dr-beta-rgb), 0.65);
+    font-size: 2rem;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--dr-delta);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--dr-delta);
+      outline-offset: 1px;
+    }
   }
 
   .transaction-picker-9qw1__empty {
