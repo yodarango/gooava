@@ -54,6 +54,11 @@
     margin-bottom: var(--dr-spacing-3);
   }
 
+  .expenses-pane-4rt8__search {
+    flex-shrink: 0;
+    padding: 0 var(--dr-spacing-4) var(--dr-spacing-3);
+  }
+
   .expenses-pane-4rt8__list {
     flex: 1;
     min-height: 0;

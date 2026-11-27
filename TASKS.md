@@ -1,0 +1,2 @@
+- [] in the expeses tab in the drawer, set a filter input at the top that filters the expenses as I type
+- [] When I am about to delete a expense, the confirmation that shows is a native browser popup. This should not be, there should not be any native browser popups it must be a custom one that match our app style. if one does not exist yet, create it in our DS so it is reusable

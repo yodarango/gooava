@@ -8,7 +8,7 @@ import {
 } from "@constants";
 import { ArrowLeft, Trash2, X } from "lucide"; // data, not components
 import { MorphIcon } from "morphicons/react";
-import { Button, Loading, TextArea } from "@ds";
+import { Button, ConfirmDialog, Loading, TextArea } from "@ds";
 import { useEffect, useRef, useState } from "react";
 import { useGet, usePost } from "@utils";
 
@@ -23,6 +23,7 @@ import "./ChatDrawer.css";
 const ConversationList = (props) => {
   const { refreshKey, onChanged, onOpen } = props;
   const { showToast } = useAppContext();
+  const [deleting, setDeleting] = useState(null);
 
   const conversations = useGet({
     url: API_GET_CHAT_CONVERSATIONS,
@@ -42,6 +43,7 @@ const ConversationList = (props) => {
     url: API_POST_CHAT_CONVERSATIONS_DELETE,
     callback: (data) => {
       if (!data) return;
+      setDeleting(null);
       showToast({ message: "Conversation deleted", type: "success" });
       if (onChanged) onChanged();
     },
@@ -52,11 +54,6 @@ const ConversationList = (props) => {
     const message = create.error || remove.error;
     if (message) showToast({ message: String(message), type: "danger" });
   }, [create.error, remove.error]);
-
-  const handleDelete = (conversation) => {
-    if (!window.confirm(`Delete "${conversation.title}"?`)) return;
-    remove.post({ id: conversation.id });
-  };
 
   const list = Array.isArray(conversations.data) ? conversations.data : [];
 
@@ -96,7 +93,7 @@ const ConversationList = (props) => {
               </button>
               <button
                 className='chat-drawer-x7q2__row-delete'
-                onClick={() => handleDelete(conversation)}
+                onClick={() => setDeleting(conversation)}
                 aria-label={`Delete ${conversation.title}`}
                 disabled={remove.loading}
                 title='Delete conversation'
@@ -108,6 +105,16 @@ const ConversationList = (props) => {
           ))}
         </ul>
       )}
+      <ConfirmDialog
+        open={!!deleting}
+        title='Delete conversation?'
+        confirmLabel='Delete'
+        busy={remove.loading}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => deleting && remove.post({ id: deleting.id })}
+      >
+        Delete “{deleting?.title}” and its messages?
+      </ConfirmDialog>
     </div>
   );
 };

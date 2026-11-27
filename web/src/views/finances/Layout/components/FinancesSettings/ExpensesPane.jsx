@@ -12,7 +12,8 @@ import {
 import { Link2, Pencil, Plus, Trash2, X } from "lucide"; // data, not components
 import { MorphIcon } from "morphicons/react";
 import { useEffect, useMemo, useState } from "react";
-import { useGet, usePost } from "@utils";
+import { matchesRecordQuery, useGet, usePost } from "@utils";
+import { ConfirmDialog, Input } from "@ds";
 
 // styles
 import "./ExpensesPane.css";
@@ -61,6 +62,8 @@ export const ExpensesPane = (props) => {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null); // expense being edited, null = add mode
   const [linkingFor, setLinkingFor] = useState(null); // expense being linked to a transaction
+  const [deleting, setDeleting] = useState(null);
+  const [query, setQuery] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
 
   const expenses = useGet({ url: API_GET_EXPENSES, dependencies: [refreshKey] });
@@ -82,8 +85,10 @@ export const ExpensesPane = (props) => {
     url: API_POST_EXPENSES_DELETE,
     callback: (data) => {
       if (!data) return;
+      setDeleting(null);
       showToast({ message: "Expense deleted", type: "success" });
       setRefreshKey((key) => key + 1);
+      if (onChanged) onChanged();
     },
   });
 
@@ -132,11 +137,6 @@ export const ExpensesPane = (props) => {
     setFormOpen(true);
   };
 
-  const handleDelete = (expense) => {
-    if (!window.confirm(`Delete "${expense.label}"?`)) return;
-    deleteExpense.post({ id: expense.id });
-  };
-
   const handleFormDone = () => {
     setFormOpen(false);
     setEditing(null);
@@ -147,6 +147,13 @@ export const ExpensesPane = (props) => {
   // managed by the paycheck plan, not edited by hand
   const expenseList = (Array.isArray(expenses.data) ? expenses.data : []).filter(
     (expense) => expense.category !== "put away"
+  );
+  const normalizedQuery = query.trim().toLowerCase();
+  const visibleExpenses = expenseList.filter((expense) =>
+    (formOpen && editing?.id === expense.id) ||
+    matchesRecordQuery(expense.label, expense.amount, query) ||
+    [expense.category, expense.notes, expense.linked_label, recurringSummary(expense)]
+      .some((value) => String(value || "").toLowerCase().includes(normalizedQuery)),
   );
 
   return (
@@ -167,6 +174,16 @@ export const ExpensesPane = (props) => {
         </button>
       </div>
 
+      <div className='expenses-pane-4rt8__search'>
+        <Input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder='Search expenses…'
+          aria-label='Search expenses'
+          type='search'
+        />
+      </div>
+
       {/* add form stays at the top; the edit form opens inside the edited expense's card */}
       {formOpen && !editing && (
         <div className='expenses-pane-4rt8__form'>
@@ -184,9 +201,11 @@ export const ExpensesPane = (props) => {
           <p className='expenses-pane-4rt8__empty'>Loading…</p>
         ) : expenseList.length === 0 ? (
           <p className='expenses-pane-4rt8__empty'>No expenses yet — tap + to add one.</p>
+        ) : visibleExpenses.length === 0 ? (
+          <p className='expenses-pane-4rt8__empty'>No expenses match “{query}”.</p>
         ) : (
           <ul>
-            {expenseList.map((expense) => {
+            {visibleExpenses.map((expense) => {
               const isEditing = formOpen && editing?.id === expense.id;
 
               return (
@@ -252,7 +271,7 @@ export const ExpensesPane = (props) => {
                         </button>
                         <button
                           className='expenses-pane-4rt8__action delete'
-                          onClick={() => handleDelete(expense)}
+                          onClick={() => setDeleting(expense)}
                           aria-label={`Delete ${expense.label}`}
                           type='button'
                         >
@@ -283,6 +302,16 @@ export const ExpensesPane = (props) => {
           }
         />
       )}
+      <ConfirmDialog
+        open={!!deleting}
+        title='Delete expense?'
+        confirmLabel='Delete'
+        busy={deleteExpense.loading}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => deleting && deleteExpense.post({ id: deleting.id })}
+      >
+        Delete “{deleting?.label}”? This also removes its recorded bill occurrences and payment history.
+      </ConfirmDialog>
     </div>
   );
 };

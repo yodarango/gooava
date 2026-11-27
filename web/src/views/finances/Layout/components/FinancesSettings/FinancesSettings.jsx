@@ -172,7 +172,7 @@ const SettingsDrawer = (props) => {
             </TabContent>
 
             <TabContent>
-              <CategoriesPane />
+              <CategoriesPane onChanged={onChanged} />
             </TabContent>
 
             <TabContent>

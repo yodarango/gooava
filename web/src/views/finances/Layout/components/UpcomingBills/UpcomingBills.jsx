@@ -1,10 +1,12 @@
 import { useAppContext } from "../../../../context/appContextProvider";
+import { insertTodayMarker, projectTimelineShortfalls } from "./timelineProjection";
 import {
   API_POST_EXPENSE_OCCURRENCES_ENSURE,
   API_POST_EXPENSE_OCCURRENCES_PAID,
   API_POST_EXPENSE_OCCURRENCE_AMOUNT,
   API_GET_FINANCE_PREFERENCES,
   API_POST_FINANCE_PREFERENCES,
+  API_GET_EXPENSE_CATEGORIES,
   API_GET_INCOME_ENTRIES,
   API_GET_PLAID_ACCOUNTS,
   API_POST_EXPENSES,
@@ -67,6 +69,10 @@ export const UpcomingBills = (props) => {
     dependencies: [refreshKey],
   });
   const accounts = useGet({ url: API_GET_PLAID_ACCOUNTS });
+  const categories = useGet({
+    url: API_GET_EXPENSE_CATEGORIES,
+    dependencies: [refreshKey],
+  });
   const incomes = useGet({ url: API_GET_INCOMES, dependencies: [refreshKey] });
   const entries = useGet({
     url: API_GET_INCOME_ENTRIES,
@@ -162,6 +168,12 @@ export const UpcomingBills = (props) => {
   const windowEnds = calendarMonthEnds(monthStart, windowCount);
 
   const expenseList = Array.isArray(expenses.data) ? expenses.data : [];
+  const categoryColors = new Map(
+    (Array.isArray(categories.data) ? categories.data : []).map((category) => [
+      category.label,
+      category.color,
+    ]),
+  );
 
   // The plan owns the "put away" expense: its occurrences are materialized from the
   // plan's math (one per month that owes a reserve), so it's excluded from the
@@ -318,8 +330,7 @@ export const UpcomingBills = (props) => {
     if (e.key === "Escape") setEditingAmountId(null);
   };
 
-  // Count future income in each month. Today's income may already be in the current
-  // bank balance, so start tomorrow rather than double-counting it.
+  // Approved amounts override scheduled amounts, while rejected occurrences are excluded.
   const entryAmountByKey = new Map(
     entryList
       .filter((entry) => entry.status === "approved")
@@ -328,22 +339,55 @@ export const UpcomingBills = (props) => {
         entry.amount,
       ]),
   );
+  const scheduledIncomeItems = (sources, start, end) =>
+    sources.flatMap((income) =>
+      incomeOccurrences(income, start, end).flatMap((date) => {
+        const key = `${income.id}:${formatDateKey(date)}`;
+        if (rejectedKeySet.has(key)) return [];
+        return [{
+          key,
+          date,
+          label: income.label,
+          amount: entryAmountByKey.has(key) ? entryAmountByKey.get(key) : income.amount,
+          approved: entryAmountByKey.has(key),
+        }];
+      }),
+    );
+  const scheduledIncomeTotal = (sources, start, end) =>
+    scheduledIncomeItems(sources, start, end).reduce((sum, item) => sum + item.amount, 0);
+
+  const monthlyIncomeItems = (window) => {
+    if (incomes.loading || entries.loading) return [];
+    const items = scheduledIncomeItems(incomeList, window.start, window.end);
+    if (!hasIncomeSchedule && paycheck !== null) {
+      items.push(...upcomingPaydays(4, window.start)
+        .filter((date) => date < window.end)
+        .map((date) => ({
+          key: `manual:${formatDateKey(date)}`,
+          date,
+          label: "Manual paycheck",
+          amount: paycheck,
+          approved: false,
+        })));
+    }
+    return items;
+  };
+
+  // Display the whole calendar month, including one-time income and income
+  // already received. The legacy manual paycheck is used only without fixed incomes.
+  const monthlyIncomeFor = (window) => {
+    if (incomes.loading || entries.loading) return null;
+    if (incomeList.length === 0 && paycheck === null) return null;
+    return monthlyIncomeItems(window).reduce((sum, item) => sum + item.amount, 0);
+  };
+
+  // Count only future fixed income for the current balance projection: today's
+  // income may already be in the bank balance.
   const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
   const incomeByWindow = windows.map((window, index) => {
     const start = index === 0 ? tomorrow : window.start;
-    const end = window.end;
-    let total = 0;
-    for (const income of fixedIncomes) {
-      for (const date of incomeOccurrences(income, start, end)) {
-        const key = `${income.id}:${formatDateKey(date)}`;
-        if (rejectedKeySet.has(key)) continue; // user said this one didn't happen
-        total += entryAmountByKey.has(key)
-          ? entryAmountByKey.get(key)
-          : income.amount;
-      }
-    }
-    return total;
+    return scheduledIncomeTotal(fixedIncomes, start, window.end);
   });
 
   // each window's UNPAID total — paid bills are crossed off in the UI but no longer owed,
@@ -615,39 +659,49 @@ export const UpcomingBills = (props) => {
   // Shared bill row — current/future windows and past-due months. pastDue turns
   // the row red and adds the badge for bills that went unpaid past their due date.
   // Milestones are personal goals, so they are never flagged as past-due or late.
-  const renderBillRow = (bill, pastDue = false) => {
+  const renderBillRow = (bill, pastDue = false, short = false, balanceAfter = null) => {
     const occurrence = occurrenceFor(bill.expense.id, bill.date);
     const paid = !!occurrence?.paid;
     const isMilestone = bill.expense.category === "milestone";
     const showPastDue = pastDue && !paid && !isMilestone;
+    const categoryColor = categoryColors.get(bill.expense.category) || "#454243";
+    const rgb = /^#[0-9a-f]{6}$/i.test(categoryColor)
+      ? [1, 3, 5].map((index) => parseInt(categoryColor.slice(index, index + 2), 16) / 255)
+      : [0.27, 0.26, 0.26];
+    const luminance = rgb.map((channel) =>
+      channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+    ).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+    const contrastColor = luminance > 0.179 ? "#000000" : "#ffffff";
 
     return (
       <li
         key={`${bill.expense.id}-${bill.date.getTime()}`}
-        className={`upcoming-bills-5xk3__row ${paid ? "paid" : ""} ${showPastDue ? "past-due" : ""} ${isMilestone ? "milestone" : ""}`}
+        className={`upcoming-bills-5xk3__row ${paid ? "paid" : ""} ${showPastDue ? "past-due" : ""} ${isMilestone ? "milestone" : ""} ${short ? "short" : ""}`}
       >
-        <div className='d-flex justify-content-start gap-4 align-items-center'>
-          <button
-            className={`upcoming-bills-5xk3__check ${paid ? "paid" : ""}`}
-            onClick={() => togglePaid(bill.expense.id, bill.date)}
-            aria-label={
-              paid
-                ? `Mark ${bill.expense.label} unpaid`
-                : `Mark ${bill.expense.label} paid`
-            }
-            title={
-              paid
-                ? occurrence.paid_source === "auto"
-                  ? "Paid — matched a bank transaction"
-                  : "Paid — marked manually"
-                : "Mark as paid"
-            }
-            disabled={!occurrence || markPaid.loading}
-            type='button'
-          >
-            {paid && <MorphIcon icon={Check} label='Paid' size={14} />}
-          </button>
+        <button
+          className={`upcoming-bills-5xk3__check ${paid ? "paid" : ""}`}
+          style={{ "--category-color": categoryColor, "--category-contrast": contrastColor }}
+          onClick={() => togglePaid(bill.expense.id, bill.date)}
+          aria-label={
+            paid
+              ? `Mark ${bill.expense.label} unpaid`
+              : `Mark ${bill.expense.label} paid`
+          }
+          aria-pressed={paid}
+          title={
+            paid
+              ? occurrence.paid_source === "auto"
+                ? "Paid — matched a bank transaction"
+                : "Paid — marked manually"
+              : "Mark as paid"
+          }
+          disabled={!occurrence || markPaid.loading}
+          type='button'
+        >
+          {bill.date.getDate()}
+        </button>
 
+        <div className='upcoming-bills-5xk3__row-card'>
           <div className='upcoming-bills-5xk3__details'>
             <span className='upcoming-bills-5xk3__name'>
               {bill.expense.label}
@@ -662,7 +716,12 @@ export const UpcomingBills = (props) => {
                     month: "short",
                     day: "numeric",
                   })}
-              {paid && " · paid ✓"}
+              {short && (
+                <>
+                  {" "}
+                  <span className='upcoming-bills-5xk3__short-badge'>short</span>
+                </>
+              )}
               {bill.expense.linked_label && (
                 <>
                   {" "}
@@ -687,58 +746,137 @@ export const UpcomingBills = (props) => {
               )}
             </span>
           </div>
-        </div>
-
-        {occurrence && !paid && editingAmountId === occurrence.id ? (
-          <span className='upcoming-bills-5xk3__paycheck-edit'>
-            <input
-              onChange={(e) => setAmountDraft(e.target.value)}
-              onKeyDown={handleAmountKeyDown}
-              className='upcoming-bills-5xk3__paycheck-input'
-              placeholder='0.00'
-              inputMode='decimal'
-              value={amountDraft}
-              type='number'
-              min='0'
-              step='0.01'
-              autoFocus
-            />
-            <button
-              className='upcoming-bills-5xk3__icon-btn save'
-              onClick={saveAmountEdit}
-              aria-label='Save amount'
-              type='button'
-            >
-              <MorphIcon icon={Check} label='Save' size={16} />
-            </button>
-            <button
-              className='upcoming-bills-5xk3__icon-btn cancel'
-              onClick={() => setEditingAmountId(null)}
-              aria-label='Cancel'
-              type='button'
-            >
-              <MorphIcon icon={X} label='Cancel' size={16} />
-            </button>
-          </span>
-        ) : (
-          <span className='upcoming-bills-5xk3__amount'>
-            {formatUSD(amountFor(bill))}
-            {occurrence && !paid && (
-              <button
-                className='upcoming-bills-5xk3__amount-edit'
-                onClick={() => startEditingAmount(occurrence)}
-                aria-label={`Edit the amount of ${bill.expense.label}`}
-                title='Edit this bill’s amount'
-                type='button'
-              >
-                <MorphIcon icon={Pencil} label='Edit amount' size={13} />
-              </button>
+          <div className='upcoming-bills-5xk3__bill-amounts'>
+            {occurrence && !paid && editingAmountId === occurrence.id ? (
+              <span className='upcoming-bills-5xk3__paycheck-edit'>
+                <input
+                  onChange={(e) => setAmountDraft(e.target.value)}
+                  onKeyDown={handleAmountKeyDown}
+                  className='upcoming-bills-5xk3__paycheck-input'
+                  placeholder='0.00'
+                  inputMode='decimal'
+                  value={amountDraft}
+                  type='number'
+                  min='0'
+                  step='0.01'
+                  autoFocus
+                />
+                <button
+                  className='upcoming-bills-5xk3__icon-btn save'
+                  onClick={saveAmountEdit}
+                  aria-label='Save amount'
+                  type='button'
+                >
+                  <MorphIcon icon={Check} label='Save' size={16} />
+                </button>
+                <button
+                  className='upcoming-bills-5xk3__icon-btn cancel'
+                  onClick={() => setEditingAmountId(null)}
+                  aria-label='Cancel'
+                  type='button'
+                >
+                  <MorphIcon icon={X} label='Cancel' size={16} />
+                </button>
+              </span>
+            ) : (
+              <span className='upcoming-bills-5xk3__amount'>
+                {formatUSD(amountFor(bill))}
+                {occurrence && !paid && (
+                  <button
+                    className='upcoming-bills-5xk3__amount-edit'
+                    onClick={() => startEditingAmount(occurrence)}
+                    aria-label={`Edit the amount of ${bill.expense.label}`}
+                    title='Edit this bill’s amount'
+                    type='button'
+                  >
+                    <MorphIcon icon={Pencil} label='Edit amount' size={13} />
+                  </button>
+                )}
+              </span>
             )}
-          </span>
-        )}
+            {!paid && balanceAfter !== null && (
+              <span
+                className='upcoming-bills-5xk3__balance-after'
+                aria-label={`Projected balance after paying ${bill.expense.label}: ${formatUSD(balanceAfter)}`}
+              >
+                {formatUSD(balanceAfter)}
+              </span>
+            )}
+          </div>
+        </div>
       </li>
     );
   };
+
+  const renderIncomeRow = (item) => (
+    <li key={`income-${item.key}`} className='upcoming-bills-5xk3__row'>
+      <span className='upcoming-bills-5xk3__income-icon' aria-hidden='true'>+</span>
+      <div className='upcoming-bills-5xk3__row-card'>
+        <div className='upcoming-bills-5xk3__details'>
+          <span className='upcoming-bills-5xk3__name'>{item.label}</span>
+          <span className='upcoming-bills-5xk3__meta'>
+            Income · {item.date.toLocaleDateString("en-US", {
+              weekday: "short",
+              month: "short",
+              day: "numeric",
+            })}
+            {item.approved ? " · approved" : " · scheduled"}
+          </span>
+        </div>
+        <span className='upcoming-bills-5xk3__amount upcoming-bills-5xk3__income-amount'>
+          +{formatUSD(item.amount)}
+        </span>
+      </div>
+    </li>
+  );
+
+  // Income appears before bills on the same date; expense controls remain unchanged.
+  const timelineFor = (window, bills) => [
+    ...monthlyIncomeItems(window).map((income) => ({ type: "income", date: income.date, income })),
+    ...bills.map((bill) => ({
+      type: "bill",
+      date: bill.date,
+      bill,
+      amount: amountFor(bill),
+      paid: isBillPaid(bill.expense.id, bill.date),
+    })),
+  ].sort((a, b) => a.date - b.date || (a.type === b.type ? 0 : a.type === "income" ? -1 : 1));
+
+  const renderTimelineItem = (item) =>
+    item.type === "today" ? (
+      <li key='today-marker' className='upcoming-bills-5xk3__today-marker'>
+        You are here · {formatDay(item.date)}
+      </li>
+    ) : item.type === "income"
+      ? renderIncomeRow(item.income)
+      : renderBillRow(item.bill, item.date < today, item.short, item.balanceAfter);
+
+  const displayBillsFor = (window, index) => {
+    if (putAwayByWindow[index] <= 0 || !putAwayExpense) return window.bills;
+    const date = new Date(window.end);
+    date.setDate(date.getDate() - 1);
+    return [...window.bills, {
+      expense: putAwayExpense,
+      date,
+      planAmount: putAwayByWindow[index],
+    }];
+  };
+
+  // Project all months, even closed ones, so opening a later drawer retains every
+  // earlier bill and paycheck. Don't infer a shortfall while key data is unknown.
+  const projectionReady =
+    occurrencesLoaded && !expenses.loading && !expenses.error &&
+    !accounts.loading && !accounts.error && !incomes.loading && !incomes.error &&
+    !entries.loading && !entries.error;
+  const timelineMonths = [
+    ...pastWindows.map((window) => ({ start: window.start, items: timelineFor(window, window.bills) })),
+    ...windows.map((window, index) => ({ start: window.start, items: timelineFor(window, displayBillsFor(window, index)) })),
+  ];
+  const projectedTimelines = projectTimelineShortfalls(
+    timelineMonths,
+    projectionReady ? available : null,
+    today,
+  );
 
   return (
     <section
@@ -831,7 +969,7 @@ export const UpcomingBills = (props) => {
           red border on the card, red rows with a past due badge */}
       {!loading &&
         occurrencesLoaded &&
-        pastWindows.map((window) => {
+        pastWindows.map((window, pastIndex) => {
           const unpaidBills = window.bills.filter(
             (bill) => !isBillPaid(bill.expense.id, bill.date),
           );
@@ -840,6 +978,8 @@ export const UpcomingBills = (props) => {
           const pastKey = `past-${window.end.getTime()}`;
           const isOpen = !!openWindows[pastKey];
           const unpaidTotal = pastWindowUnpaid(window);
+          const monthlyIncome = monthlyIncomeFor(window);
+          const timeline = isOpen ? projectedTimelines[pastIndex] : [];
 
           return (
             <div
@@ -883,8 +1023,14 @@ export const UpcomingBills = (props) => {
 
               {isOpen && (
                 <div className='upcoming-bills-5xk3__window-body'>
+                  <div className='upcoming-bills-5xk3__window-stats'>
+                    <div className='upcoming-bills-5xk3__stat'>
+                      <span>Income this month</span>
+                      <span>{monthlyIncome === null ? "—" : formatUSD(monthlyIncome)}</span>
+                    </div>
+                  </div>
                   <ul className='upcoming-bills-5xk3__list'>
-                    {unpaidBills.map((bill) => renderBillRow(bill, true))}
+                    {timeline.map(renderTimelineItem)}
                   </ul>
                 </div>
               )}
@@ -900,20 +1046,7 @@ export const UpcomingBills = (props) => {
           const reserveReceived = reserveReceivedFor(index);
           const putAwayOutstanding = putAwayOutstandingFor(index);
 
-          // The put away renders as a normal bill due on the month's last day.
-          const putAwayDate = new Date(window.end);
-          putAwayDate.setDate(putAwayDate.getDate() - 1);
-          const displayBills =
-            putAwayByWindow[index] > 0 && putAwayExpense
-              ? [
-                  ...window.bills,
-                  {
-                    expense: putAwayExpense,
-                    date: putAwayDate,
-                    planAmount: putAwayByWindow[index],
-                  },
-                ]
-              : window.bills;
+          const displayBills = displayBillsFor(window, index);
 
           // reserves fold into the verdict: putting money away lowers what this window
           // keeps; a short window is covered by what earlier months reserved for it
@@ -931,7 +1064,11 @@ export const UpcomingBills = (props) => {
             0,
           );
           const leftHere = index === 0 ? firstWindowVerdict : verdict;
+          const monthlyIncome = monthlyIncomeFor(window);
           const isOpen = !!openWindows[index];
+          const timeline = isOpen
+            ? insertTodayMarker(projectedTimelines[pastWindows.length + index], window.start, window.end, today)
+            : [];
 
           return (
             <div
@@ -981,10 +1118,12 @@ export const UpcomingBills = (props) => {
               {/* expanded body — the bill list, only when open */}
               {isOpen && (
                 <div className='upcoming-bills-5xk3__window-body'>
-                  {/* the three stat lines: what this month owes, what it keeps once
-                      its bills (and past-due ones, for the current one) are paid, and
-                      the running total accumulated across all months */}
+                  {/* Full-month income and expenses, followed by projected balances. */}
                   <div className='upcoming-bills-5xk3__window-stats'>
+                    <div className='upcoming-bills-5xk3__stat'>
+                      <span>Income this month</span>
+                      <span>{monthlyIncome === null ? "—" : formatUSD(monthlyIncome)}</span>
+                    </div>
                     <div className='upcoming-bills-5xk3__stat'>
                       <span>Scheduled expenses</span>
                       <span>{formatUSD(scheduledTotal)}</span>
@@ -1017,11 +1156,12 @@ export const UpcomingBills = (props) => {
                     </div>
                   </div>
 
-                  {displayBills.length === 0 ? (
-                    <p className='upcoming-bills-5xk3__none'>No bills due</p>
-                  ) : (
+                  {displayBills.length === 0 && monthlyIncomeItems(window).length === 0 && (
+                    <p className='upcoming-bills-5xk3__none'>No income or bills scheduled</p>
+                  )}
+                  {timeline.length > 0 && (
                     <ul className='upcoming-bills-5xk3__list'>
-                      {displayBills.map((bill) => renderBillRow(bill, bill.date < today))}
+                      {timeline.map(renderTimelineItem)}
                     </ul>
                   )}
                 </div>

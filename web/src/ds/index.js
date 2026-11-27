@@ -4,6 +4,7 @@ export { Tabs, TabItem, TabContent } from "./Tabs/Tabs";
 export { SimpleGrid } from "./SimpleGrid/SimpleGrid";
 export { Thumbnail } from "./Thumbnail/Thumbnail";
 export { Confetti } from "./Confetti/Confetti";
+export { ConfirmDialog } from "./ConfirmDialog/ConfirmDialog";
 export { TextArea } from "./TextArea/TextArea";
 export { Portal } from "@mui/base/Portal";
 export { Switch } from "./Switch/Switch";

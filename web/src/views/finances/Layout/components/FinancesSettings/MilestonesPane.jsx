@@ -5,7 +5,7 @@ import {
   API_POST_MILESTONES_UPDATE,
   API_POST_MILESTONES_DELETE,
 } from "@constants";
-import { Button, Calendar, Input } from "@ds";
+import { Button, Calendar, ConfirmDialog, Input } from "@ds";
 import { Pencil, Plus, Trash2, X } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { useEffect, useMemo, useState } from "react";
@@ -216,6 +216,7 @@ export const MilestonesPane = (props) => {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null); // milestone being edited, null = add mode
+  const [deleting, setDeleting] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const milestones = useGet({
@@ -227,6 +228,7 @@ export const MilestonesPane = (props) => {
     url: API_POST_MILESTONES_DELETE,
     callback: (data) => {
       if (!data) return;
+      setDeleting(null);
       showToast({ message: "Milestone deleted", type: "success" });
       setRefreshKey((key) => key + 1);
       if (onChanged) onChanged();
@@ -251,13 +253,6 @@ export const MilestonesPane = (props) => {
   const handleEdit = (item) => {
     setEditing(item);
     setFormOpen(true);
-  };
-
-  const handleDelete = (item) => {
-    if (!window.confirm(`Delete the “${item.title}” milestone and its scheduled payments?`)) {
-      return;
-    }
-    deleteMilestone.post({ id: item.id });
   };
 
   const handleFormDone = () => {
@@ -360,7 +355,7 @@ export const MilestonesPane = (props) => {
                     </button>
                     <button
                       className='milestones-pane-3k8v__action-btn delete'
-                      onClick={() => handleDelete(item)}
+                      onClick={() => setDeleting(item)}
                       aria-label={`Delete ${item.title}`}
                       type='button'
                     >
@@ -431,6 +426,16 @@ export const MilestonesPane = (props) => {
           })}
         </ul>
       )}
+      <ConfirmDialog
+        open={!!deleting}
+        title='Delete milestone?'
+        confirmLabel='Delete'
+        busy={deleteMilestone.loading}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => deleting && deleteMilestone.post({ id: deleting.id })}
+      >
+        Delete the “{deleting?.title}” milestone and its scheduled payments?
+      </ConfirmDialog>
     </div>
   );
 };

@@ -10,6 +10,7 @@ import { Pencil, Plus, Trash2, X } from "lucide"; // data, not components
 import { MorphIcon } from "morphicons/react";
 import { useEffect, useState } from "react";
 import { useGet, usePost } from "@utils";
+import { ConfirmDialog } from "@ds";
 
 // styles
 import "./IncomePane.css";
@@ -61,6 +62,7 @@ export const IncomePane = () => {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null); // income being edited, null = add mode
+  const [deleting, setDeleting] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const incomes = useGet({ url: API_GET_INCOMES, dependencies: [refreshKey] });
@@ -69,6 +71,7 @@ export const IncomePane = () => {
     url: API_POST_INCOMES_DELETE,
     callback: (data) => {
       if (!data) return;
+      setDeleting(null);
       showToast({ message: "Income deleted", type: "success" });
       setRefreshKey((key) => key + 1);
     },
@@ -94,11 +97,6 @@ export const IncomePane = () => {
   const handleEdit = (income) => {
     setEditing(income);
     setFormOpen(true);
-  };
-
-  const handleDelete = (income) => {
-    if (!window.confirm(`Delete "${income.label}"?`)) return;
-    deleteIncome.post({ id: income.id });
   };
 
   const handleFormDone = () => {
@@ -185,7 +183,7 @@ export const IncomePane = () => {
                         </button>
                         <button
                           className='income-pane-6yt3__action delete'
-                          onClick={() => handleDelete(income)}
+                          onClick={() => setDeleting(income)}
                           aria-label={`Delete ${income.label}`}
                           type='button'
                         >
@@ -200,6 +198,16 @@ export const IncomePane = () => {
           </ul>
         )}
       </div>
+      <ConfirmDialog
+        open={!!deleting}
+        title='Delete income?'
+        confirmLabel='Delete'
+        busy={deleteIncome.loading}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => deleting && deleteIncome.post({ id: deleting.id })}
+      >
+        Delete “{deleting?.label}”? This also removes its recorded income entries.
+      </ConfirmDialog>
     </div>
   );
 };

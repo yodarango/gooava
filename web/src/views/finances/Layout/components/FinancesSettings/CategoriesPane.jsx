@@ -8,6 +8,7 @@ import { Pencil, Plus, Trash2, X } from "lucide"; // data, not components
 import { MorphIcon } from "morphicons/react";
 import { useEffect, useState } from "react";
 import { useGet, usePost } from "@utils";
+import { ConfirmDialog } from "@ds";
 
 // styles
 import "./CategoriesPane.css";
@@ -17,11 +18,13 @@ import "./CategoriesPane.css";
  * of the user's categories. Expenses link to categories by the label string.
  * ******************************************************************************************************
  */
-export const CategoriesPane = () => {
+export const CategoriesPane = (props) => {
+  const { onChanged } = props;
   const { showToast } = useAppContext();
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null); // category being edited, null = add mode
+  const [deleting, setDeleting] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const categories = useGet({
@@ -33,8 +36,10 @@ export const CategoriesPane = () => {
     url: API_POST_EXPENSE_CATEGORIES_DELETE,
     callback: (data) => {
       if (!data) return;
+      setDeleting(null);
       showToast({ message: "Category deleted", type: "success" });
       setRefreshKey((key) => key + 1);
+      if (onChanged) onChanged();
     },
   });
 
@@ -60,15 +65,11 @@ export const CategoriesPane = () => {
     setFormOpen(true);
   };
 
-  const handleDelete = (category) => {
-    if (!window.confirm(`Delete the "${category.label}" category?`)) return;
-    deleteCategory.post({ id: category.id });
-  };
-
   const handleFormDone = () => {
     setFormOpen(false);
     setEditing(null);
     setRefreshKey((key) => key + 1);
+    if (onChanged) onChanged();
   };
 
   const categoryList = Array.isArray(categories.data) ? categories.data : [];
@@ -139,7 +140,7 @@ export const CategoriesPane = () => {
                   </button>
                   <button
                     className='categories-pane-7zx2__action delete'
-                    onClick={() => handleDelete(category)}
+                    onClick={() => setDeleting(category)}
                     aria-label={`Delete ${category.label}`}
                     disabled={deleteCategory.loading}
                     title='Delete category'
@@ -153,6 +154,16 @@ export const CategoriesPane = () => {
           </ul>
         )}
       </div>
+      <ConfirmDialog
+        open={!!deleting}
+        title='Delete category?'
+        confirmLabel='Delete'
+        busy={deleteCategory.loading}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => deleting && deleteCategory.post({ id: deleting.id })}
+      >
+        Delete the “{deleting?.label}” category?
+      </ConfirmDialog>
     </div>
   );
 };

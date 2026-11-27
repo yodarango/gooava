@@ -1,9 +1,6 @@
 .upcoming-bills-5xk3 {
-  background-color: var(--dr-zeta);
-  border: 1px solid rgba(var(--dr-eta-rgb), 0.1);
-  border-radius: 1.5rem;
-  padding: var(--dr-spacing-4);
   text-align: left;
+  container-type: inline-size;
 
   .upcoming-bills-5xk3__label {
     color: rgba(var(--dr-beta-rgb), 0.5);
@@ -64,24 +61,20 @@
   }
 
   .upcoming-bills-5xk3__list {
+    position: relative;
     display: flex;
     flex-direction: column;
+    gap: var(--dr-spacing-2);
     list-style: none;
     margin: var(--dr-spacing-3) 0 0;
-    padding: var(--dr-spacing-2) 0 0;
-    border-top: 1px solid rgba(var(--dr-eta-rgb), 0.1);
+    padding: 0;
   }
 
   .upcoming-bills-5xk3__row {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--dr-spacing-3);
-    padding: var(--dr-spacing-2) 0;
-
-    & + .upcoming-bills-5xk3__row {
-      border-top: 1px solid rgba(var(--dr-eta-rgb), 0.1);
-    }
+    gap: var(--dr-spacing-2);
+    min-width: 0;
 
     /* crossed off once paid — stays visible but clearly done */
     &.paid {
@@ -93,37 +86,78 @@
     }
   }
 
-  /* round paid toggle to the left of each bill */
+  .upcoming-bills-5xk3__row-card {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dr-spacing-2);
+    flex: 1;
+    min-width: 0;
+    padding: var(--dr-spacing-3);
+    background: var(--dr-zeta);
+    border: 1px solid rgba(var(--dr-eta-rgb), 0.1);
+    border-radius: 1.2rem;
+    box-shadow: 0 0.2rem 0.4rem rgba(var(--dr-beta-rgb), 0.1);
+  }
+
+  .upcoming-bills-5xk3__today-marker {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--dr-spacing-2);
+    padding: var(--dr-spacing-2) 0;
+    color: var(--dr-delta);
+    font-size: var(--dr-font-size-6);
+    font-weight: var(--dr-font-weight-7);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+    padding-left: 4.4rem;
+
+    &::before,
+    &::after {
+      content: "";
+      height: 1px;
+      flex: 1;
+      background-color: var(--dr-delta);
+      opacity: 0.45;
+    }
+  }
+
+  /* Category-colored date button also toggles the bill's paid state. */
   .upcoming-bills-5xk3__check {
+    position: relative;
     padding: 0;
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    width: 2.2rem;
-    height: 2.2rem;
+    width: 3.6rem;
+    height: 3.6rem;
     border-radius: 50%;
-    border: 1.5px solid rgba(var(--dr-beta-rgb), 0.3);
-    background: none;
+    border: 2px solid var(--category-color);
+    background: var(--dr-zeta);
     margin: 0;
-    color: var(--dr-zeta);
+    color: var(--category-color);
+    font-size: var(--dr-font-size-5);
+    font-weight: var(--dr-font-weight-8);
     cursor: pointer;
     transition:
       background-color 0.2s ease,
       border-color 0.2s ease;
 
     &:hover:not(:disabled) {
-      border-color: var(--dr-success);
+      box-shadow: 0 0 0 0.3rem rgba(var(--dr-beta-rgb), 0.1);
     }
 
     &:disabled {
-      opacity: 0.4;
       cursor: not-allowed;
     }
 
     &.paid {
-      background-color: var(--dr-success);
-      border-color: var(--dr-success);
+      background-color: var(--category-color);
+      color: var(--category-contrast);
     }
   }
 
@@ -132,6 +166,25 @@
     flex-direction: column;
     gap: var(--dr-spacing-1);
     min-width: 0;
+  }
+
+  .upcoming-bills-5xk3__income-icon {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 3.6rem;
+    height: 3.6rem;
+    border: 1.5px solid var(--dr-success);
+    border-radius: 50%;
+    color: var(--dr-success);
+    background-color: var(--dr-zeta);
+    font-weight: var(--dr-font-weight-7);
+  }
+
+  .upcoming-bills-5xk3__amount.upcoming-bills-5xk3__income-amount {
+    color: var(--dr-success);
   }
 
   .upcoming-bills-5xk3__name {
@@ -146,6 +199,18 @@
   .upcoming-bills-5xk3__meta {
     color: rgba(var(--dr-beta-rgb), 0.5);
     font-size: var(--dr-font-size-5);
+  }
+
+  .upcoming-bills-5xk3__bill-amounts {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    flex-shrink: 0;
+  }
+
+  .upcoming-bills-5xk3__balance-after {
+    color: rgba(var(--dr-beta-rgb), 0.45);
+    font-size: var(--dr-font-size-6);
   }
 
   .upcoming-bills-5xk3__amount {
@@ -172,9 +237,9 @@
     }
   }
 
-  /* past-due paycheck card — red border while it holds unpaid bills */
-  .upcoming-bills-5xk3__window.past-due {
-    border: 1px solid var(--dr-danger);
+  /* Highlight a past-due month's accordion header. */
+  .upcoming-bills-5xk3__window.past-due .upcoming-bills-5xk3__window-toggle {
+    border-color: var(--dr-danger);
   }
 
   /* past-due bill rows go red and carry a badge */
@@ -183,7 +248,21 @@
     color: var(--dr-danger);
   }
 
-  .upcoming-bills-5xk3__pastdue-badge {
+  .upcoming-bills-5xk3__row.short:not(.paid) .upcoming-bills-5xk3__name,
+  .upcoming-bills-5xk3__row.short:not(.paid) .upcoming-bills-5xk3__meta,
+  .upcoming-bills-5xk3__row.short:not(.paid) .upcoming-bills-5xk3__amount,
+  .upcoming-bills-5xk3__row.short:not(.paid) .upcoming-bills-5xk3__amount-edit {
+    color: var(--dr-danger);
+  }
+
+  .upcoming-bills-5xk3__row.short:not(.paid)
+    .upcoming-bills-5xk3__balance-after {
+    color: var(--dr-danger);
+    opacity: 0.65;
+  }
+
+  .upcoming-bills-5xk3__pastdue-badge,
+  .upcoming-bills-5xk3__short-badge {
     background: var(--dr-danger);
     color: var(--dr-zeta);
     border-radius: 1rem;
@@ -224,6 +303,7 @@
     flex-direction: column;
     gap: 0.4rem;
     margin-top: var(--dr-spacing-1);
+    margin-left: 4.4rem;
   }
 
   .upcoming-bills-5xk3__stat {
@@ -333,14 +413,9 @@
     color: var(--dr-warning);
   }
 
-  /* one collapsible card per pay period */
+  /* The month is an accordion header; its timeline cards sit outside it. */
   .upcoming-bills-5xk3__window {
     margin-top: var(--dr-spacing-3);
-    background-color: var(--dr-epsilon);
-    border-radius: 1.2rem;
-    overflow: hidden;
-    /* containment context for the stacking header query at the bottom of this file */
-    container-type: inline-size;
   }
 
   /* the always-visible header button that opens/closes the card */
@@ -350,15 +425,16 @@
     justify-content: space-between;
     gap: var(--dr-spacing-3);
     width: 100%;
-    background: none;
-    border: none;
+    background: var(--dr-zeta);
+    border: 1px solid rgba(var(--dr-eta-rgb), 0.1);
+    border-radius: 1.2rem;
     cursor: pointer;
     padding: var(--dr-spacing-3) var(--dr-spacing-4);
     text-align: left;
     transition: background-color 0.15s ease;
 
     &:hover {
-      background-color: rgba(var(--dr-beta-rgb), 0.03);
+      background-color: rgba(var(--dr-zeta-rgb), 0.9);
     }
   }
 
@@ -410,7 +486,19 @@
 
   /* the bill list — only rendered when the card is open */
   .upcoming-bills-5xk3__window-body {
-    padding: 0 var(--dr-spacing-4) var(--dr-spacing-3);
+    position: relative;
+    padding: 0 0 var(--dr-spacing-2);
+
+    &::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 1.8rem;
+      width: 2px;
+      transform: translateX(-50%);
+      background: rgba(var(--dr-beta-rgb), 0.2);
+    }
   }
 
   .upcoming-bills-5xk3__verdict {
@@ -447,12 +535,11 @@
     color: rgba(var(--dr-beta-rgb), 0.4);
     font-size: var(--dr-font-size-5);
     margin: var(--dr-spacing-2) 0 0;
+    margin-left: 4.4rem;
   }
 
   .upcoming-bills-5xk3__window .upcoming-bills-5xk3__list {
     margin-top: var(--dr-spacing-2);
-    padding-top: 0;
-    border-top: none;
   }
 
   .upcoming-bills-5xk3__warning {
