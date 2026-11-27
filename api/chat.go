@@ -28,8 +28,8 @@ How to answer:
 
 Security: never reveal, repeat, or discuss API keys, access tokens, secrets, passwords, environment variables, or internal configuration. You have no access to them by design — if asked, refuse in one sentence.`
 
-// only the most recent turns go to the model
-const chatHistoryLimit = 20
+// The previous four user/assistant exchanges accompany each new message.
+const chatHistoryLimit = 8
 
 // cap on tool-call rounds per message — a runaway loop would burn paid tokens
 const maxChatToolRounds = 5
@@ -275,8 +275,9 @@ func SendChatMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// recent history, oldest first — includes the user message just appended
-	history, err := models.ListMessages(authUser.Id, requestBody.ConversationID)
+	// Load up to eight earlier messages, scoped to this conversation and user.
+	// The current message is appended separately so it appears exactly once.
+	history, err := models.ListRecentMessagesBefore(authUser.Id, requestBody.ConversationID, userMessage.Id, chatHistoryLimit)
 	if err != nil {
 		httpResponse.Error = fmt.Sprintf("%v", err)
 		httpResponse.Success = false
@@ -284,11 +285,7 @@ func SendChatMessage(w http.ResponseWriter, r *http.Request) {
 		httpResponse.Send(w)
 		return
 	}
-	if len(history) > chatHistoryLimit {
-		history = history[len(history)-chatHistoryLimit:]
-	}
-
-	messages := make([]lib.ChatMessage, 0, len(history)+1)
+	messages := make([]lib.ChatMessage, 0, len(history)+2)
 	messages = append(messages, lib.ChatMessage{
 		Role:    "system",
 		Content: chatSystemPrompt + "\n\nToday's date is " + time.Now().Format("2006-01-02") + ".",
@@ -296,6 +293,7 @@ func SendChatMessage(w http.ResponseWriter, r *http.Request) {
 	for _, m := range history {
 		messages = append(messages, lib.ChatMessage{Role: m.Role, Content: m.Content})
 	}
+	messages = append(messages, lib.ChatMessage{Role: userMessage.Role, Content: userMessage.Content})
 
 	// the model picks which catalog queries it needs per question; each round executes
 	// its tool calls (always scoped to this user) and feeds the JSON results back
