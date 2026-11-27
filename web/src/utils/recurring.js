@@ -88,8 +88,17 @@ export function totalUpcomingBills(bills) {
   return bills.reduce((sum, bill) => sum + (bill.expense.amount || 0), 0);
 }
 
+// First day of each following month, used as exclusive calendar-month boundaries.
+export function calendarMonthEnds(fromDate, count) {
+  const from = stripTime(new Date(fromDate));
+  return Array.from(
+    { length: count },
+    (_, index) => new Date(from.getFullYear(), from.getMonth() + index + 1, 1),
+  );
+}
+
 /*********************************************************************************************************
- * Groups upcoming bill occurrences into consecutive windows that each end at a payday:
+ * Groups upcoming bill occurrences into consecutive windows with exclusive end dates:
  * window 0 = [fromDate, ends[0]), window 1 = [ends[0], ends[1]), and so on.
  * Returns [{ start, end, bills, total }].
  * ******************************************************************************************************

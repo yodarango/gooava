@@ -48,7 +48,7 @@ export const Layout = () => {
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
-  // the current paycheck's leftover, reported by the plan card below
+  // The current month's projected leftover, reported by the plan card below.
   const [planLeft, setPlanLeft] = useState(null);
 
   // Bank connection status — when connected, the manual balance card and the
@@ -160,9 +160,9 @@ export const Layout = () => {
         {planLeft !== null && (
           <span
             className={`finances-layout-4f8d__left ${planLeft < 0 ? "short" : ""}`}
-            title='Balance after the current paycheck’s bills (and put-aways) come out'
+            title='Projected balance after this month’s income, bills, and put-aways'
           >
-            {formatUSD(planLeft)} after bills
+            {formatUSD(planLeft)} after this month’s bills
           </span>
         )}
       </p>

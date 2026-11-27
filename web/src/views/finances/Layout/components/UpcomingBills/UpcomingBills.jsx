@@ -12,14 +12,12 @@ import {
   API_GET_EXPENSES,
 } from "@constants";
 import {
-  upcomingIncomeDates,
   incomeOccurrences,
   upcomingPaydays,
-  incomePaydays,
   formatDateKey,
+  calendarMonthEnds,
   billWindows,
   stripTime,
-  isPayday,
   useGet,
   usePost,
 } from "@utils";
@@ -33,7 +31,7 @@ import "./UpcomingBills.css";
 
 const paycheckKeyFor = (userId) => `gooava:paycheck:${userId}`;
 
-// selectable sizes for the paycheck plan — saved per user on the server
+// Selectable numbers of calendar months, saved per user on the server.
 const WINDOW_COUNT_OPTIONS = [3, 6, 9, 12, 24, 36];
 
 const formatUSD = (value) =>
@@ -46,13 +44,15 @@ const formatUSD = (value) =>
 const formatDay = (date) =>
   date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
+const formatMonthRange = (window) => {
+  const lastDay = new Date(window.end);
+  lastDay.setDate(lastDay.getDate() - 1);
+  return `${formatDay(window.start)} → ${formatDay(lastDay)}, ${lastDay.getFullYear()}`;
+};
+
 /*********************************************************************************************************
- * Paycheck plan card: splits the bills due across the next N paydays (user-selectable:
- * 3/6/9/12/24/36, synced per user) into per-period windows and
- * checks coverage — the current window against the money in the bank, later windows against the
- * paycheck amount (editable, saved per user). When a paycheck window comes up short, the headline
- * breaks down how much to put away from each paycheck to cover it (each period reserves what it
- * can spare for the ones after it; whatever's left falls on this paycheck).
+ * Monthly bill plan: each window spans a full calendar month. Coverage starts with
+ * the current balance and remaining scheduled income; later months use their income.
  * ******************************************************************************************************
  */
 export const UpcomingBills = (props) => {
@@ -77,7 +77,7 @@ export const UpcomingBills = (props) => {
   const [paycheckDraft, setPaycheckDraft] = useState("");
   const [editingPaycheck, setEditingPaycheck] = useState(false);
 
-  // how many paycheck windows the plan shows — synced per user (default 6)
+  // Number of months shown — reuse the existing synced preference (default 6).
   const [windowCount, setWindowCount] = useState(6);
 
   const savePreferences = usePost({ url: API_POST_FINANCE_PREFERENCES });
@@ -105,10 +105,10 @@ export const UpcomingBills = (props) => {
   // guards against re-ensuring the same range on every render
   const ensuredRangeRef = useRef("");
 
-  // which paycheck cards are open — all closed by default
+  // Which month cards are open — all closed by default.
   const [openWindows, setOpenWindows] = useState({});
 
-  // flips true once the first ensure pass returns — past-due paychecks render only
+  // flips true once the first ensure pass returns — past-due months render only
   // after that, so paid history doesn't flash as unpaid on load
   const [occurrencesLoaded, setOccurrencesLoaded] = useState(false);
 
@@ -141,8 +141,7 @@ export const UpcomingBills = (props) => {
 
   const available = hasBankBalance ? checkingTotal : manualBalance;
 
-  // paydays come from the fixed incomes (approved or not); fall back to the legacy
-  // every-other-Friday anchor until the user has any fixed income
+  // Fixed incomes provide scheduled income for the monthly projections.
   const incomeList = Array.isArray(incomes.data) ? incomes.data : [];
   const entryList = Array.isArray(entries.data) ? entries.data : [];
 
@@ -157,19 +156,15 @@ export const UpcomingBills = (props) => {
   const fixedIncomes = incomeList.filter((income) => income.recurring);
   const hasIncomeSchedule = fixedIncomes.length > 0;
 
-  // `windowCount` windows ending at the next paydays (fetch one extra — when today
-  // is payday the first end shifts ahead so the plan still shows `windowCount`)
   const today = stripTime(new Date());
-  const ends = hasIncomeSchedule
-    ? upcomingIncomeDates(fixedIncomes, today, windowCount + 1)
-    : upcomingPaydays(windowCount + 1, today);
-  if (ends.length > 0 && ends[0].getTime() <= today.getTime()) ends.shift(); // today is payday — plan ahead
-  const windowEnds = ends.slice(0, windowCount);
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  // Exclusive end dates make the last day of each month part of that month.
+  const windowEnds = calendarMonthEnds(monthStart, windowCount);
 
   const expenseList = Array.isArray(expenses.data) ? expenses.data : [];
 
   // The plan owns the "put away" expense: its occurrences are materialized from the
-  // plan's math (one per paycheck that owes a reserve), so it's excluded from the
+  // plan's math (one per month that owes a reserve), so it's excluded from the
   // schedule expansion — otherwise it would feed back into its own computation.
   // The oldest matching expense is canonical — same pick the server makes.
   const putAwayExpense =
@@ -180,55 +175,36 @@ export const UpcomingBills = (props) => {
     (expense) => expense.category !== "put away",
   );
 
-  const windows = billWindows(planExpenses, today, windowEnds);
+  const windows = billWindows(planExpenses, monthStart, windowEnds);
 
-  // Past paychecks stay in the plan while they hold an unpaid bill — boundaries are
-  // the paydays before today (the income schedule, else the legacy every-other-Friday
-  // anchor), at most 4 windows back.
-  const pastPaydays = (() => {
-    if (hasIncomeSchedule) {
-      const scanFrom = new Date(today);
-      scanFrom.setDate(scanFrom.getDate() - 75);
-      return incomePaydays(fixedIncomes, scanFrom, today).slice(-5);
-    }
-    const found = [];
-    const cursor = new Date(today);
-    while (found.length < 5) {
-      cursor.setDate(cursor.getDate() - 1);
-      if (isPayday(cursor)) found.push(new Date(cursor));
-    }
-    return found.reverse(); // ascending
-  })();
+  // Keep up to four previous calendar months visible while they contain unpaid bills.
+  const pastStart = new Date(today.getFullYear(), today.getMonth() - 4, 1);
+  const pastEnds = calendarMonthEnds(pastStart, 4);
+  const pastWindows = billWindows(planExpenses, pastStart, pastEnds);
 
-  // windows behind the current one, e.g. [p4,p5), [p5, today) — rendered only while
-  // an unpaid bill keeps them alive
-  const pastBoundaries = [...pastPaydays, today];
-  const pastWindows =
-    pastBoundaries.length > 1
-      ? billWindows(planExpenses, pastBoundaries[0], pastBoundaries.slice(1))
-      : [];
-
-  // one-time expenses never expand into windows — an unpaid one created in a past
-  // window belongs to that window
+  // One-time expenses belong to the month in which they were created.
   for (const expense of planExpenses) {
     if (expense.recurring || !expense.created_at) continue;
     const created = stripTime(new Date(expense.created_at.replace(" ", "T")));
-    if (created >= today) continue;
-    const window = pastWindows.find(
+    const window = [...pastWindows, ...windows].find(
       (w) => created >= w.start && created < w.end,
     );
     if (window) window.bills.push({ expense, date: created });
+  }
+  for (const window of [...pastWindows, ...windows]) {
+    window.bills.sort((a, b) => a.date - b.date);
   }
 
   // every occurrence across the whole rendered range — these become the DB entries.
   // One-time expenses have no recurrence dates, so their single occurrence is their created day;
   // recurring expenses expand into every due date in the window.
-  const rangeStart = pastBoundaries.length > 1 ? pastBoundaries[0] : today;
-  const rangeEnd =
-    windowEnds.length > 0 ? windowEnds[windowEnds.length - 1] : today;
+  const rangeStart = pastStart;
+  // The API's end date is inclusive, unlike the window end boundaries.
+  const rangeEnd = new Date(windowEnds[windowEnds.length - 1]);
+  rangeEnd.setDate(rangeEnd.getDate() - 1);
 
   // create the plan-owned "put away" expense once — the reserve rows in each
-  // paycheck are its occurrences (the real amounts live on those rows)
+  // month are its occurrences (the real amounts live on those rows)
   const createPutAway = usePost({
     url: API_POST_EXPENSES,
     callback: () => expenses.refetch(),
@@ -342,9 +318,8 @@ export const UpcomingBills = (props) => {
     if (e.key === "Escape") setEditingAmountId(null);
   };
 
-  // income arriving within each window (keyed by window index). Every scheduled occurrence
-  // counts — including the upcoming paychecks that haven't been approved yet — unless the
-  // user explicitly rejected it. An approved entry's edited amount wins over the scheduled one.
+  // Count future income in each month. Today's income may already be in the current
+  // bank balance, so start tomorrow rather than double-counting it.
   const entryAmountByKey = new Map(
     entryList
       .filter((entry) => entry.status === "approved")
@@ -353,8 +328,11 @@ export const UpcomingBills = (props) => {
         entry.amount,
       ]),
   );
-  const incomeByWindow = windowEnds.map((end, index) => {
-    const start = index === 0 ? today : windowEnds[index - 1];
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const incomeByWindow = windows.map((window, index) => {
+    const start = index === 0 ? tomorrow : window.start;
+    const end = window.end;
     let total = 0;
     for (const income of fixedIncomes) {
       for (const date of incomeOccurrences(income, start, end)) {
@@ -380,22 +358,23 @@ export const UpcomingBills = (props) => {
   );
   const unpaidTotalFor = (index) => unpaidTotalByWindow[index] ?? 0;
 
-  // first window is covered by what's in the bank, later windows by the income scheduled
-  // for them (approved or not — only rejected occurrences are excluded). Falls back to the
-  // manually set paycheck only when there is no income schedule at all.
+  // With no income schedule, the legacy manual paycheck repeats on the fallback
+  // every-other-Friday schedule, not once per calendar month.
+  const incomeForWindow = (index) => {
+    if (hasIncomeSchedule) return incomeByWindow[index];
+    if (paycheck === null) return index === 0 ? 0 : null;
+    const window = windows[index];
+    const start = index === 0 ? tomorrow : window.start;
+    return upcomingPaydays(4, start).filter((date) => date < window.end).length * paycheck;
+  };
+
+  // The current balance already includes past income; add only future income.
   const coverageFor = (index) =>
     index === 0
-      ? available
-      : hasIncomeSchedule
-        ? incomeByWindow[index]
-        : paycheck;
+      ? available === null ? null : available + incomeForWindow(index)
+      : incomeForWindow(index);
 
-  // what each window pockets: with an income schedule it's the income scheduled in
-  // that window; otherwise the manual paycheck (window 0 lives off the bank balance)
-  const incomeForWindow = (index) =>
-    hasIncomeSchedule ? incomeByWindow[index] : index === 0 ? 0 : paycheck;
-
-  // what a short window receives from earlier paychecks' put-aways — its own
+  // What a short window receives from earlier months' put-aways — its own
   // shortfall (the plan below covers every shortfall on paper, window 0 last resort)
   const reserveReceivedFor = (index) => {
     if (index === 0) return 0;
@@ -404,10 +383,10 @@ export const UpcomingBills = (props) => {
     return Math.max(unpaidTotalFor(index) - coverage, 0);
   };
 
-  // The savings plan, per paycheck. Walk the windows from the last one backwards: each
+  // The savings plan, per month. Walk the windows from the last one backwards: each
   // period first covers its own bills, then reserves whatever it can spare for the
   // periods after it; whatever it can't cover itself falls to the period before — with
-  // "this paycheck" (the money available right now) as the last resort. putAwayByWindow[i]
+  // the current month as the last resort. putAwayByWindow[i]
   // is how much to set aside from period i's money.
   const putAwayByWindow = windows.map(() => 0);
   let laterNeed = 0;
@@ -427,7 +406,7 @@ export const UpcomingBills = (props) => {
     });
   const putAway = putAwayByWindow.reduce((sum, amount) => sum + amount, 0);
 
-  // The outstanding reserve a paycheck still owes — exactly like a bill: 0 once its
+  // The outstanding reserve a month still owes — exactly like a bill: 0 once its
   // occurrence is paid (money set aside), the hand-edited amount when penciled,
   // otherwise the plan's computed amount.
   const putAwayOutstandingFor = (index) => {
@@ -456,7 +435,7 @@ export const UpcomingBills = (props) => {
   ]);
 
   // Lazily create the occurrence entries for the rendered window (the put away expense
-  // gets one row per paycheck that owes a reserve, due the day before its payday),
+  // gets one row per month that owes a reserve, due on the month's last day),
   // auto-pay the ones whose expense the user explicitly linked to a transaction, then
   // load the resulting paid state.
   useEffect(() => {
@@ -487,7 +466,7 @@ export const UpcomingBills = (props) => {
         items.push({ expense_id: expense.id, due_on: created });
       }
     }
-    // materialize the reserve each paycheck owes, due the day before its payday
+    // Materialize each month's reserve on its last day.
     if (putAwayExpense) {
       windowEnds.forEach((end, index) => {
         const amount = Math.round(putAwayByWindow[index] * 100) / 100;
@@ -540,7 +519,7 @@ export const UpcomingBills = (props) => {
   }, [occurrenceSignature, userId]);
 
   // Cumulative running balance: start from what's in the bank; each window adds its
-  // income (+ reserves received from earlier paychecks) and deducts its unpaid bills
+  // income (+ reserves received from earlier months) and deducts its unpaid bills
   // (+ the reserves it puts away for later ones). Reserves net to zero across the
   // windows, so the final balance still equals balance + income − bills. An unknown
   // input (no balance set, no paycheck amount) makes the rest of the run unknown.
@@ -579,7 +558,7 @@ export const UpcomingBills = (props) => {
   const firstWindowVerdict =
     available === null || windows.length === 0
       ? null
-      : available - pastDueTotal - unpaidTotalFor(0) - putAwayOutstandingFor(0);
+      : coverageFor(0) - pastDueTotal - unpaidTotalFor(0) - putAwayOutstandingFor(0);
 
   // total still owed across the whole plan — unpaid bills plus outstanding put aways
   const grandTotal = windows.reduce(
@@ -588,7 +567,7 @@ export const UpcomingBills = (props) => {
   );
   const loading = expenses.loading && !expenses.data;
 
-  // report the current paycheck's leftover so the page heading can show it next to
+  // Report the current month's projected leftover so the page heading can show it next to
   // the days-till-payday text
   useEffect(() => {
     if (onPlanComputed) onPlanComputed(firstWindowVerdict);
@@ -633,7 +612,7 @@ export const UpcomingBills = (props) => {
     if (e.key === "Escape") setEditingPaycheck(false);
   };
 
-  // shared bill row — current/future windows and past-due paychecks. pastDue turns
+  // Shared bill row — current/future windows and past-due months. pastDue turns
   // the row red and adds the badge for bills that went unpaid past their due date.
   // Milestones are personal goals, so they are never flagged as past-due or late.
   const renderBillRow = (bill, pastDue = false) => {
@@ -766,10 +745,10 @@ export const UpcomingBills = (props) => {
       className={`upcoming-bills-5xk3 ${putAway > 0 ? "attention" : ""}`}
     >
       <div className='upcoming-bills-5xk3__head'>
-        <p className='upcoming-bills-5xk3__label'>Paycheck plan</p>
+        <p className='upcoming-bills-5xk3__label'>Monthly bill plan</p>
 
         <div className='upcoming-bills-5xk3__controls'>
-          {/* how many paychecks ahead the plan shows — saved per user */}
+          {/* How many months the plan shows — saved per user. */}
           <Dropdown
             secondary
             value={windowCount}
@@ -778,7 +757,7 @@ export const UpcomingBills = (props) => {
               label: `${count}`,
             }))}
             onChange={changeWindowCount}
-            ariaLabel='Paychecks to show'
+            ariaLabel='Months to show'
           />
 
           {/* the manual paycheck editor only applies until an income schedule exists —
@@ -838,7 +817,7 @@ export const UpcomingBills = (props) => {
         <>
           <p className='upcoming-bills-5xk3__total'>{formatUSD(grandTotal)}</p>
           <p className='upcoming-bills-5xk3__hint'>
-            due across the next {windowCount} paydays
+            due across {windowCount} months, including this month
             {!hasIncomeSchedule && paycheck === null
               ? " — add income in settings to see if you're covered"
               : hasFutureShortfall
@@ -848,7 +827,7 @@ export const UpcomingBills = (props) => {
         </>
       )}
 
-      {/* past paychecks stay in the plan while an unpaid bill keeps them alive —
+      {/* Past months stay in the plan while an unpaid bill keeps them alive —
           red border on the card, red rows with a past due badge */}
       {!loading &&
         occurrencesLoaded &&
@@ -875,10 +854,10 @@ export const UpcomingBills = (props) => {
               >
                 <div className='upcoming-bills-5xk3__window-title'>
                   <span className='upcoming-bills-5xk3__window-range'>
-                    {formatDay(window.start)} → {formatDay(window.end)}
+                    {formatMonthRange(window)}
                   </span>
                   <span className='upcoming-bills-5xk3__window-source'>
-                    paycheck behind
+                    previous month
                   </span>
                 </div>
 
@@ -921,8 +900,7 @@ export const UpcomingBills = (props) => {
           const reserveReceived = reserveReceivedFor(index);
           const putAwayOutstanding = putAwayOutstandingFor(index);
 
-          // the put away renders as a normal bill in this paycheck — due the day
-          // before the payday that ends the window
+          // The put away renders as a normal bill due on the month's last day.
           const putAwayDate = new Date(window.end);
           putAwayDate.setDate(putAwayDate.getDate() - 1);
           const displayBills =
@@ -938,7 +916,7 @@ export const UpcomingBills = (props) => {
               : window.bills;
 
           // reserves fold into the verdict: putting money away lowers what this window
-          // keeps; a short window is covered by what earlier paychecks reserved for it
+          // keeps; a short window is covered by what earlier months reserved for it
           const verdict =
             coverage === null
               ? null
@@ -969,18 +947,17 @@ export const UpcomingBills = (props) => {
               >
                 <div className='upcoming-bills-5xk3__window-title'>
                   <span className='upcoming-bills-5xk3__window-range'>
-                    {index === 0 ? "Now" : formatDay(window.start)} →{" "}
-                    {formatDay(window.end)}
+                    {formatMonthRange(window)}
                   </span>
                 </div>
 
                 <div className='upcoming-bills-5xk3__window-summary'>
                   {/* one badge: this window's left-over combined with the running
-                      total accumulated across all paychecks */}
+                      total accumulated across all months */}
                   {runningAfter !== null && (
                     <span
                       className={`upcoming-bills-5xk3__verdict ${runningAfter >= 0 ? "left" : "short"}`}
-                      title='Accumulated balance after this paycheck'
+                      title='Accumulated balance after this month'
                     >
                       {formatUSD(runningAfter)}
                     </span>
@@ -1004,16 +981,16 @@ export const UpcomingBills = (props) => {
               {/* expanded body — the bill list, only when open */}
               {isOpen && (
                 <div className='upcoming-bills-5xk3__window-body'>
-                  {/* the three stat lines: what this paycheck owes, what it keeps once
+                  {/* the three stat lines: what this month owes, what it keeps once
                       its bills (and past-due ones, for the current one) are paid, and
-                      the running total accumulated across all paychecks */}
+                      the running total accumulated across all months */}
                   <div className='upcoming-bills-5xk3__window-stats'>
                     <div className='upcoming-bills-5xk3__stat'>
                       <span>Scheduled expenses</span>
                       <span>{formatUSD(scheduledTotal)}</span>
                     </div>
                     <div className='upcoming-bills-5xk3__stat'>
-                      <span>Left from this paycheck</span>
+                      <span>Projected left this month</span>
                       <span
                         className={
                           leftHere !== null && leftHere < 0 ? "short" : ""
@@ -1022,7 +999,7 @@ export const UpcomingBills = (props) => {
                         {leftHere === null
                           ? index === 0
                             ? "— balance unknown"
-                            : "— no income approved"
+                            : "— no income schedule"
                           : formatUSD(leftHere)}
                       </span>
                     </div>
@@ -1044,7 +1021,7 @@ export const UpcomingBills = (props) => {
                     <p className='upcoming-bills-5xk3__none'>No bills due</p>
                   ) : (
                     <ul className='upcoming-bills-5xk3__list'>
-                      {displayBills.map((bill) => renderBillRow(bill))}
+                      {displayBills.map((bill) => renderBillRow(bill, bill.date < today))}
                     </ul>
                   )}
                 </div>
@@ -1056,15 +1033,14 @@ export const UpcomingBills = (props) => {
       {/* current-period shortfall warning */}
       {firstWindowVerdict !== null && firstWindowVerdict < 0 && (
         <p className='upcoming-bills-5xk3__warning'>
-          You&apos;re short {formatUSD(-firstWindowVerdict)} before{" "}
-          {formatDay(windowEnds[0])}
+          You&apos;re projected to be short {formatUSD(-firstWindowVerdict)} by the end of this month.
         </p>
       )}
 
       {/* final cumulative standing across the whole plan */}
       {!loading && (
         <div className='upcoming-bills-5xk3__final'>
-          <p className='upcoming-bills-5xk3__label'>Final period finances</p>
+          <p className='upcoming-bills-5xk3__label'>Final month finances</p>
           {finalBalance === null ? (
             <p className='upcoming-bills-5xk3__hint'>
               — set your balance{!hasIncomeSchedule ? " and paycheck" : ""} to
@@ -1078,7 +1054,7 @@ export const UpcomingBills = (props) => {
                 {formatUSD(finalBalance)}
               </p>
               <p className='upcoming-bills-5xk3__hint'>
-                balance + income − bills across the next {windowCount} paychecks
+                balance + future income − unpaid bills across {windowCount} months
               </p>
             </>
           )}

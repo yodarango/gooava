@@ -14,6 +14,7 @@ export {
 export {
   billOccurrences,
   billWindows,
+  calendarMonthEnds,
   upcomingBills,
   totalUpcomingBills,
 } from "./recurring";
