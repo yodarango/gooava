@@ -118,7 +118,10 @@ export const IncomeForm = (props) => {
     if (onDone) onDone();
   };
 
-  const create = usePost({ url: API_POST_INCOMES, callback: handleSaved("Income added") });
+  const create = usePost({
+    url: API_POST_INCOMES,
+    callback: handleSaved(kind === "one_time" ? "One-time income added" : "Income added"),
+  });
   const update = usePost({ url: API_POST_INCOMES_UPDATE, callback: handleSaved("Income updated") });
 
   const isLoading = create.loading || update.loading;

@@ -101,7 +101,8 @@
     box-shadow: 0 0.2rem 0.4rem rgba(var(--dr-beta-rgb), 0.1);
   }
 
-  .upcoming-bills-5xk3__today-marker {
+  .upcoming-bills-5xk3__today-marker,
+  .upcoming-bills-5xk3__jump-marker {
     position: relative;
     display: flex;
     align-items: center;
@@ -202,6 +203,11 @@
     color: var(--dr-success);
     background-color: var(--dr-zeta);
     font-weight: var(--dr-font-weight-7);
+
+    &.approved {
+      background-color: var(--dr-success);
+      color: #fff;
+    }
   }
 
   .upcoming-bills-5xk3__amount.upcoming-bills-5xk3__income-amount {
@@ -255,6 +261,30 @@
 
     &:hover {
       opacity: 0.75;
+    }
+  }
+
+  .upcoming-bills-5xk3__delete {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 3rem;
+    height: 3rem;
+    border: 0;
+    border-radius: 0.6rem;
+    background: transparent;
+    color: rgba(var(--dr-beta-rgb), 0.55);
+    cursor: pointer;
+
+    &:hover, &:focus-visible {
+      color: var(--dr-danger);
+      background: rgba(var(--dr-beta-rgb), 0.06);
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
     }
   }
 

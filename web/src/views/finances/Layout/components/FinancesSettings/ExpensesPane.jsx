@@ -50,7 +50,7 @@ const recurringSummary = (expense) => {
 
 /*********************************************************************************************************
  * The Expenses tab: a title row ("Expenses" + plus icon that opens the add form) above the list of
- * saved expenses. Each row has link (attach the transaction that pays it — future matching bills
+ * recurring expenses. Each row has link (attach the transaction that pays it — future matching bills
  * then auto-mark paid), edit (opens the form prefilled, inline in the expense's card) and delete
  * (with confirm) actions.
  * ******************************************************************************************************
@@ -137,16 +137,20 @@ export const ExpensesPane = (props) => {
     setFormOpen(true);
   };
 
-  const handleFormDone = () => {
+  const closeForm = () => {
     setFormOpen(false);
     setEditing(null);
-    setRefreshKey((key) => key + 1);
   };
 
-  // the plan-owned "put away" expense stays out of the settings list — it is
-  // managed by the paycheck plan, not edited by hand
+  const handleFormDone = () => {
+    closeForm();
+    setRefreshKey((key) => key + 1);
+    if (onChanged) onChanged();
+  };
+
+  // One-time expenses appear in the timeline; plan-owned reserves are managed there too.
   const expenseList = (Array.isArray(expenses.data) ? expenses.data : []).filter(
-    (expense) => expense.category !== "put away"
+    (expense) => expense.recurring && expense.category !== "put away"
   );
   const normalizedQuery = query.trim().toLowerCase();
   const visibleExpenses = expenseList.filter((expense) =>
@@ -188,7 +192,7 @@ export const ExpensesPane = (props) => {
       {formOpen && !editing && (
         <div className='expenses-pane-4rt8__form'>
           <ExpensesForm
-            onCancel={handleFormDone}
+            onCancel={closeForm}
             onDone={handleFormDone}
             expense={null}
             key='new'
@@ -200,7 +204,7 @@ export const ExpensesPane = (props) => {
         {expenses.loading && expenseList.length === 0 ? (
           <p className='expenses-pane-4rt8__empty'>Loading…</p>
         ) : expenseList.length === 0 ? (
-          <p className='expenses-pane-4rt8__empty'>No expenses yet — tap + to add one.</p>
+          <p className='expenses-pane-4rt8__empty'>No recurring expenses yet — tap + to add one.</p>
         ) : visibleExpenses.length === 0 ? (
           <p className='expenses-pane-4rt8__empty'>No expenses match “{query}”.</p>
         ) : (
@@ -215,7 +219,7 @@ export const ExpensesPane = (props) => {
                 >
                   {isEditing ? (
                     <ExpensesForm
-                      onCancel={handleFormDone}
+                      onCancel={closeForm}
                       onDone={handleFormDone}
                       expense={editing}
                       key={editing.id}

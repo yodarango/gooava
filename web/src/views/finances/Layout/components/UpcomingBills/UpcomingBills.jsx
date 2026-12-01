@@ -1,9 +1,11 @@
 import { useAppContext } from "../../../../context/appContextProvider";
-import { insertTodayMarker, projectTimelineShortfalls } from "./timelineProjection";
+import { insertJumpMarker, insertTodayMarker, projectTimelineShortfalls } from "./timelineProjection";
+import { jumpMonthOffset } from "../../dateJump";
 import {
   API_POST_EXPENSE_OCCURRENCES_ENSURE,
   API_POST_EXPENSE_OCCURRENCES_PAID,
   API_POST_EXPENSE_OCCURRENCE_AMOUNT,
+  API_TIMELINE_EXCLUSIONS,
   API_GET_FINANCE_PREFERENCES,
   API_POST_FINANCE_PREFERENCES,
   API_GET_EXPENSE_CATEGORIES,
@@ -23,8 +25,8 @@ import {
   useGet,
   usePost,
 } from "@utils";
-import { Dropdown } from "@ds";
-import { Pencil, Check, X, ChevronDown } from "lucide"; // data, not components
+import { ConfirmDialog, Dropdown } from "@ds";
+import { Pencil, Check, X, ChevronDown, Trash2 } from "lucide"; // data, not components
 import { MorphIcon } from "morphicons/react";
 import { useEffect, useRef, useState } from "react";
 
@@ -34,7 +36,7 @@ import "./UpcomingBills.css";
 const paycheckKeyFor = (userId) => `gooava:paycheck:${userId}`;
 
 // Selectable numbers of calendar months, saved per user on the server.
-const WINDOW_COUNT_OPTIONS = [3, 6, 9, 12, 24, 36];
+const WINDOW_COUNT_OPTIONS = [3, 6, 9, 12, 24, 36, 60, 120];
 
 const formatUSD = (value) =>
   new Intl.NumberFormat("en-US", {
@@ -60,7 +62,7 @@ const formatMonthRange = (window) => {
 export const UpcomingBills = (props) => {
   // manualBalance comes synced from the Layout (db-backed) — the connected
   // checking total still wins when a bank is linked
-  const { refreshKey = 0, manualBalance = null, onPlanComputed } = props;
+  const { refreshKey = 0, manualBalance = null, onPlanComputed, jumpRequest } = props;
   const { state, showToast } = useAppContext();
   const userId = state.user?.id;
 
@@ -78,6 +80,48 @@ export const UpcomingBills = (props) => {
     url: API_GET_INCOME_ENTRIES,
     dependencies: [refreshKey],
   });
+  const exclusions = useGet({ url: API_TIMELINE_EXCLUSIONS, dependencies: [refreshKey] });
+  const [deletingItem, setDeletingItem] = useState(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [locallyExcluded, setLocallyExcluded] = useState([]);
+
+  const excludeKey = (kind, sourceId, date) => `${kind}:${sourceId}:${formatDateKey(date)}`;
+  const excludedKeys = new Set([
+    ...(Array.isArray(exclusions.data) ? exclusions.data : []).map(
+      (item) => `${item.kind}:${item.source_id}:${item.occurred_on}`,
+    ),
+    ...locallyExcluded,
+  ]);
+  const isExcluded = (kind, sourceId, date) => excludedKeys.has(excludeKey(kind, sourceId, date));
+
+  const confirmRemove = async () => {
+    if (!deletingItem || deleteBusy) return;
+    setDeleteBusy(true);
+    try {
+      const response = await fetch(API_TIMELINE_EXCLUSIONS, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + localStorage.getItem("auth"),
+        },
+        body: JSON.stringify({
+          kind: deletingItem.kind,
+          source_id: deletingItem.sourceId,
+          occurred_on: formatDateKey(deletingItem.date),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || "Could not remove timeline item");
+      setLocallyExcluded((previous) => [...previous, excludeKey(deletingItem.kind, deletingItem.sourceId, deletingItem.date)]);
+      setDeletingItem(null);
+      exclusions.refetch();
+      showToast({ message: "Removed from the timeline", type: "success" });
+    } catch (error) {
+      showToast({ message: error.message || "Could not remove timeline item", type: "danger" });
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
 
   const [paycheck, setPaycheck] = useState(null);
   const [paycheckDraft, setPaycheckDraft] = useState("");
@@ -88,7 +132,7 @@ export const UpcomingBills = (props) => {
 
   const savePreferences = usePost({ url: API_POST_FINANCE_PREFERENCES });
 
-  useGet({
+  const preferences = useGet({
     url: API_GET_FINANCE_PREFERENCES,
     callback: (data) => {
       if (data && WINDOW_COUNT_OPTIONS.includes(data.paycheck_windows)) {
@@ -113,6 +157,8 @@ export const UpcomingBills = (props) => {
 
   // Which month cards are open — all closed by default.
   const [openWindows, setOpenWindows] = useState({});
+  const [jumpDate, setJumpDate] = useState(null);
+  const pendingJumpRef = useRef(false);
 
   // flips true once the first ensure pass returns — past-due months render only
   // after that, so paid history doesn't flash as unpaid on load
@@ -124,6 +170,32 @@ export const UpcomingBills = (props) => {
 
   const toggleWindow = (index) =>
     setOpenWindows((prev) => ({ ...prev, [index]: !prev[index] }));
+
+  useEffect(() => {
+    if (!jumpRequest || preferences.loading) return;
+    const date = jumpRequest.date;
+    const offset = jumpMonthOffset(date);
+    if (offset < -4 || offset >= 120) return;
+    const count = WINDOW_COUNT_OPTIONS.find((option) => option > offset);
+    if (offset >= windowCount && count) {
+      setWindowCount(count);
+      savePreferences.post({ paycheck_windows: count });
+    }
+    const monthKey = offset < 0
+      ? `past-${new Date(date.getFullYear(), date.getMonth() + 1, 1).getTime()}`
+      : offset;
+    setJumpDate(date);
+    setOpenWindows((prev) => ({ ...prev, [monthKey]: true }));
+    pendingJumpRef.current = true;
+    // The request object changes on each submission, even for the same date.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpRequest, preferences.loading]);
+
+  const scrollToJump = (element) => {
+    if (!element || !pendingJumpRef.current) return;
+    element.scrollIntoView({ behavior: "smooth", block: "center" });
+    pendingJumpRef.current = false;
+  };
 
   // load the saved paycheck amount once the user is known
   useEffect(() => {
@@ -150,8 +222,9 @@ export const UpcomingBills = (props) => {
   // Fixed incomes provide scheduled income for the monthly projections.
   const incomeList = Array.isArray(incomes.data) ? incomes.data : [];
   const entryList = Array.isArray(entries.data) ? entries.data : [];
+  const exclusionsReady = Array.isArray(exclusions.data) && !exclusions.error;
 
-  // rejected occurrences are the only ones excluded from the plan — everything else counts
+  // Preserve explicit decisions for one-time income; recurring paychecks are automatic.
   const rejectedKeySet = new Set(
     entryList
       .filter((entry) => entry.status === "rejected")
@@ -189,7 +262,7 @@ export const UpcomingBills = (props) => {
 
   const windows = billWindows(planExpenses, monthStart, windowEnds);
 
-  // Keep up to four previous calendar months visible while they contain unpaid bills.
+  // Keep up to four previous calendar months for unpaid bills and one-time items.
   const pastStart = new Date(today.getFullYear(), today.getMonth() - 4, 1);
   const pastEnds = calendarMonthEnds(pastStart, 4);
   const pastWindows = billWindows(planExpenses, pastStart, pastEnds);
@@ -204,6 +277,7 @@ export const UpcomingBills = (props) => {
     if (window) window.bills.push({ expense, date: created });
   }
   for (const window of [...pastWindows, ...windows]) {
+    window.bills = window.bills.filter((bill) => !isExcluded("expense", bill.expense.id, bill.date));
     window.bills.sort((a, b) => a.date - b.date);
   }
 
@@ -330,7 +404,7 @@ export const UpcomingBills = (props) => {
     if (e.key === "Escape") setEditingAmountId(null);
   };
 
-  // Approved amounts override scheduled amounts, while rejected occurrences are excluded.
+  // Recorded amounts override scheduled amounts; recurring paychecks need no approval.
   const entryAmountByKey = new Map(
     entryList
       .filter((entry) => entry.status === "approved")
@@ -343,13 +417,16 @@ export const UpcomingBills = (props) => {
     sources.flatMap((income) =>
       incomeOccurrences(income, start, end).flatMap((date) => {
         const key = `${income.id}:${formatDateKey(date)}`;
-        if (rejectedKeySet.has(key)) return [];
+        if (isExcluded("income", income.id, date)) return [];
+        if (!income.recurring && rejectedKeySet.has(key)) return [];
         return [{
           key,
           date,
           label: income.label,
+          sourceId: income.id,
+          kind: "income",
           amount: entryAmountByKey.has(key) ? entryAmountByKey.get(key) : income.amount,
-          approved: entryAmountByKey.has(key),
+          approved: !!income.recurring || entryAmountByKey.has(key),
         }];
       }),
     );
@@ -361,13 +438,15 @@ export const UpcomingBills = (props) => {
     const items = scheduledIncomeItems(incomeList, window.start, window.end);
     if (!hasIncomeSchedule && paycheck !== null) {
       items.push(...upcomingPaydays(4, window.start)
-        .filter((date) => date < window.end)
+        .filter((date) => date < window.end && !isExcluded("manual", 0, date))
         .map((date) => ({
           key: `manual:${formatDateKey(date)}`,
           date,
           label: "Manual paycheck",
+          sourceId: 0,
+          kind: "manual",
           amount: paycheck,
-          approved: false,
+          approved: true,
         })));
     }
     return items;
@@ -381,13 +460,13 @@ export const UpcomingBills = (props) => {
     return monthlyIncomeItems(window).reduce((sum, item) => sum + item.amount, 0);
   };
 
-  // Count only future fixed income for the current balance projection: today's
+  // Count only future income for the current balance projection: today's
   // income may already be in the bank balance.
   const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
   const incomeByWindow = windows.map((window, index) => {
     const start = index === 0 ? tomorrow : window.start;
-    return scheduledIncomeTotal(fixedIncomes, start, window.end);
+    return scheduledIncomeTotal(incomeList, start, window.end);
   });
 
   // each window's UNPAID total — paid bills are crossed off in the UI but no longer owed,
@@ -406,26 +485,19 @@ export const UpcomingBills = (props) => {
   // every-other-Friday schedule, not once per calendar month.
   const incomeForWindow = (index) => {
     if (hasIncomeSchedule) return incomeByWindow[index];
-    if (paycheck === null) return index === 0 ? 0 : null;
+    if (paycheck === null) return incomeList.length > 0 ? incomeByWindow[index] : index === 0 ? 0 : null;
     const window = windows[index];
     const start = index === 0 ? tomorrow : window.start;
-    return upcomingPaydays(4, start).filter((date) => date < window.end).length * paycheck;
+    return incomeByWindow[index] + upcomingPaydays(4, start).filter(
+      (date) => date < window.end && !isExcluded("manual", 0, date),
+    ).length * paycheck;
   };
 
   // The current balance already includes past income; add only future income.
   const coverageFor = (index) =>
-    index === 0
+    !exclusionsReady ? null : index === 0
       ? available === null ? null : available + incomeForWindow(index)
       : incomeForWindow(index);
-
-  // What a short window receives from earlier months' put-aways — its own
-  // shortfall (the plan below covers every shortfall on paper, window 0 last resort)
-  const reserveReceivedFor = (index) => {
-    if (index === 0) return 0;
-    const coverage = coverageFor(index);
-    if (coverage === null) return 0;
-    return Math.max(unpaidTotalFor(index) - coverage, 0);
-  };
 
   // The savings plan, per month. Walk the windows from the last one backwards: each
   // period first covers its own bills, then reserves whatever it can spare for the
@@ -438,17 +510,33 @@ export const UpcomingBills = (props) => {
     .map((window, index) => index)
     .reverse()
     .forEach((index) => {
+      const reserveDate = new Date(windowEnds[index]);
+      reserveDate.setDate(reserveDate.getDate() - 1);
+      const reserveExcluded = putAwayExpense && isExcluded("expense", putAwayExpense.id, reserveDate);
       if (index === 0) {
-        putAwayByWindow[0] = laterNeed; // last resort — everything later periods still need
+        putAwayByWindow[0] = reserveExcluded ? 0 : laterNeed;
         return;
       }
       const coverage = coverageFor(index);
       if (coverage === null) return; // coverage unknown — nothing can be reserved here
       const spare = coverage - unpaidTotalFor(index);
-      putAwayByWindow[index] = Math.min(Math.max(spare, 0), laterNeed);
+      putAwayByWindow[index] = reserveExcluded ? 0 : Math.min(Math.max(spare, 0), laterNeed);
       laterNeed = laterNeed - putAwayByWindow[index] + Math.max(-spare, 0);
     });
   const putAway = putAwayByWindow.reduce((sum, amount) => sum + amount, 0);
+
+  // Only credit reserves that an earlier month actually set aside.
+  const reserveReceivedByWindow = windows.map(() => 0);
+  let reserved = 0;
+  windows.forEach((window, index) => {
+    const coverage = coverageFor(index);
+    if (index > 0 && coverage !== null) {
+      reserveReceivedByWindow[index] = Math.min(reserved, Math.max(unpaidTotalFor(index) - coverage, 0));
+      reserved -= reserveReceivedByWindow[index];
+    }
+    reserved += putAwayByWindow[index];
+  });
+  const reserveReceivedFor = (index) => reserveReceivedByWindow[index] || 0;
 
   // The outstanding reserve a month still owes — exactly like a bill: 0 once its
   // occurrence is paid (money set aside), the hand-edited amount when penciled,
@@ -462,7 +550,7 @@ export const UpcomingBills = (props) => {
     const occurrence = occurrenceFor(putAwayExpense.id, due);
 
     if (occurrence && occurrence.paid) return 0;
-    return occurrence ? occurrence.amount : planned;
+    return planned;
   };
 
   // the items to lazily ensure + the request range, as a stable signature so the effect only
@@ -472,8 +560,11 @@ export const UpcomingBills = (props) => {
     formatDateKey(rangeStart),
     formatDateKey(rangeEnd),
     planExpenses.map((e) => `${e.id}:${e.linked_label || ""}`),
+    [...excludedKeys].sort(),
     putAwayExpense?.id || 0,
     putAwayByWindow.map((amount) => Math.round(amount * 100)),
+    exclusions.loading,
+    !!exclusions.error,
     occurrenceRefresh,
     refreshKey,
   ]);
@@ -484,6 +575,7 @@ export const UpcomingBills = (props) => {
   // load the resulting paid state.
   useEffect(() => {
     if (!userId) return;
+    if (exclusions.loading || exclusions.error || !exclusions.data) return;
     if (windowEnds.length === 0) return;
     // skip if we already ensured this exact range + expense set + plan
     if (ensuredRangeRef.current === occurrenceSignature) return;
@@ -507,7 +599,9 @@ export const UpcomingBills = (props) => {
         const created = expense.created_at
           ? formatDateKey(new Date(expense.created_at.replace(" ", "T")))
           : formatDateKey(today);
-        items.push({ expense_id: expense.id, due_on: created });
+        if (!excludedKeys.has(`expense:${expense.id}:${created}`)) {
+          items.push({ expense_id: expense.id, due_on: created });
+        }
       }
     }
     // Materialize each month's reserve on its last day.
@@ -569,7 +663,7 @@ export const UpcomingBills = (props) => {
   // input (no balance set, no paycheck amount) makes the rest of the run unknown.
   const runningAfterByWindow = [];
   // past-due unpaid bills are owed out of the money on hand before any window runs
-  let runningBalance = available === null ? null : available - pastDueTotal;
+  let runningBalance = available === null || !exclusionsReady ? null : available - pastDueTotal;
   windows.forEach((window, index) => {
     const income = incomeForWindow(index);
     if (runningBalance === null || income === null) {
@@ -600,7 +694,7 @@ export const UpcomingBills = (props) => {
   // what the money on hand comes to after past-due bills, this window's bills, AND
   // the reserves it must put away for later short windows
   const firstWindowVerdict =
-    available === null || windows.length === 0
+    available === null || !exclusionsReady || windows.length === 0
       ? null
       : coverageFor(0) - pastDueTotal - unpaidTotalFor(0) - putAwayOutstandingFor(0);
 
@@ -609,7 +703,7 @@ export const UpcomingBills = (props) => {
     (sum, window, i) => sum + unpaidTotalFor(i) + putAwayOutstandingFor(i),
     0,
   );
-  const loading = expenses.loading && !expenses.data;
+  const loading = (expenses.loading && !expenses.data) || (exclusions.loading && !exclusions.data) || !!exclusions.error;
 
   // Report the current month's projected leftover so the page heading can show it next to
   // the days-till-payday text
@@ -655,6 +749,19 @@ export const UpcomingBills = (props) => {
     if (e.key === "Enter") savePaycheck();
     if (e.key === "Escape") setEditingPaycheck(false);
   };
+
+  const removeButton = (kind, sourceId, date, label) => (
+    <button
+      className='upcoming-bills-5xk3__delete'
+      onClick={() => setDeletingItem({ kind, sourceId, date, label })}
+      aria-label={`Remove ${label} on ${formatDay(date)} from the timeline`}
+      title='Remove this occurrence from the timeline'
+      disabled={exclusions.loading || !!exclusions.error}
+      type='button'
+    >
+      <MorphIcon icon={Trash2} label='Remove' size={16} />
+    </button>
+  );
 
   // Shared bill row — current/future windows and past-due months. pastDue turns
   // the row red and adds the badge for bills that went unpaid past their due date.
@@ -803,6 +910,7 @@ export const UpcomingBills = (props) => {
               </span>
             )}
           </div>
+          {removeButton("expense", bill.expense.id, bill.date, bill.expense.label)}
         </div>
       </li>
     );
@@ -810,7 +918,7 @@ export const UpcomingBills = (props) => {
 
   const renderIncomeRow = (item) => (
     <li key={`income-${item.key}`} className='upcoming-bills-5xk3__row'>
-      <span className='upcoming-bills-5xk3__income-icon' aria-hidden='true'>+</span>
+      <span className={`upcoming-bills-5xk3__income-icon ${item.approved ? "approved" : ""}`} aria-hidden='true'>+</span>
       <div className='upcoming-bills-5xk3__row-card'>
         <div className='upcoming-bills-5xk3__details'>
           <span className='upcoming-bills-5xk3__name'>{item.label}</span>
@@ -826,6 +934,7 @@ export const UpcomingBills = (props) => {
         <span className='upcoming-bills-5xk3__amount upcoming-bills-5xk3__income-amount'>
           +{formatUSD(item.amount)}
         </span>
+        {removeButton(item.kind, item.sourceId, item.date, item.label)}
       </div>
     </li>
   );
@@ -843,7 +952,14 @@ export const UpcomingBills = (props) => {
   ].sort((a, b) => a.date - b.date || (a.type === b.type ? 0 : a.type === "income" ? -1 : 1));
 
   const renderTimelineItem = (item) =>
-    item.type === "today" ? (
+    item.type === "jump" ? (
+      <li key='jump-marker' ref={scrollToJump} className='upcoming-bills-5xk3__jump-marker'>
+        <span className='upcoming-bills-5xk3__today-date' aria-hidden='true'>{item.date.getDate()}</span>
+        <span className='upcoming-bills-5xk3__today-label'>
+          {item.date.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}
+        </span>
+      </li>
+    ) : item.type === "today" ? (
       <li key='today-marker' className='upcoming-bills-5xk3__today-marker'>
         <span className='upcoming-bills-5xk3__today-date' aria-hidden='true'>
           {item.date.getDate()}
@@ -860,6 +976,7 @@ export const UpcomingBills = (props) => {
     if (putAwayByWindow[index] <= 0 || !putAwayExpense) return window.bills;
     const date = new Date(window.end);
     date.setDate(date.getDate() - 1);
+    if (isExcluded("expense", putAwayExpense.id, date)) return window.bills;
     return [...window.bills, {
       expense: putAwayExpense,
       date,
@@ -872,7 +989,7 @@ export const UpcomingBills = (props) => {
   const projectionReady =
     occurrencesLoaded && !expenses.loading && !expenses.error &&
     !accounts.loading && !accounts.error && !incomes.loading && !incomes.error &&
-    !entries.loading && !entries.error;
+    !entries.loading && !entries.error && !exclusions.loading && !exclusions.error;
   const timelineMonths = [
     ...pastWindows.map((window) => ({ start: window.start, items: timelineFor(window, window.bills) })),
     ...windows.map((window, index) => ({ start: window.start, items: timelineFor(window, displayBillsFor(window, index)) })),
@@ -953,6 +1070,12 @@ export const UpcomingBills = (props) => {
         </div>
       </div>
 
+      {exclusions.error && (
+        <p className='upcoming-bills-5xk3__warning' role='alert'>
+          Could not load removed timeline items. Refresh the page to retry.
+        </p>
+      )}
+
       {/* headline: total still owed across the whole plan (put away rows included) */}
       {loading ? (
         <p className='upcoming-bills-5xk3__hint'>Loading…</p>
@@ -970,25 +1093,31 @@ export const UpcomingBills = (props) => {
         </>
       )}
 
-      {/* Past months stay in the plan while an unpaid bill keeps them alive —
-          red border on the card, red rows with a past due badge */}
+      {/* Keep past months visible for unpaid bills or one-time items. */}
       {!loading &&
         occurrencesLoaded &&
         pastWindows.map((window, pastIndex) => {
           const unpaidBills = window.bills.filter(
             (bill) => !isBillPaid(bill.expense.id, bill.date),
           );
-          if (unpaidBills.length === 0) return null;
+          const hasOneTimeIncome = scheduledIncomeItems(
+            incomeList.filter((income) => !income.recurring), window.start, window.end,
+          ).length > 0;
+          const hasOneTimeExpense = window.bills.some((bill) => !bill.expense.recurring);
+          const isJumpMonth = jumpDate && jumpDate >= window.start && jumpDate < window.end;
+          if (unpaidBills.length === 0 && !hasOneTimeIncome && !hasOneTimeExpense && !isJumpMonth) return null;
 
           const pastKey = `past-${window.end.getTime()}`;
           const isOpen = !!openWindows[pastKey];
           const unpaidTotal = pastWindowUnpaid(window);
           const monthlyIncome = monthlyIncomeFor(window);
-          const timeline = isOpen ? projectedTimelines[pastIndex] : [];
+          const timeline = isOpen
+            ? insertJumpMarker(projectedTimelines[pastIndex], window.start, window.end, jumpDate)
+            : [];
 
           return (
             <div
-              className={`upcoming-bills-5xk3__window past-due ${isOpen ? "open" : ""}`}
+              className={`upcoming-bills-5xk3__window ${unpaidBills.length > 0 ? "past-due" : ""} ${isOpen ? "open" : ""}`}
               key={pastKey}
             >
               <button
@@ -1007,9 +1136,11 @@ export const UpcomingBills = (props) => {
                 </div>
 
                 <div className='upcoming-bills-5xk3__window-summary'>
-                  <span className='upcoming-bills-5xk3__verdict short'>
-                    past due
-                  </span>
+                  {unpaidBills.length > 0 && (
+                    <span className='upcoming-bills-5xk3__verdict short'>
+                      past due
+                    </span>
+                  )}
                   <span className='upcoming-bills-5xk3__window-due'>
                     {formatUSD(unpaidTotal)} · {unpaidBills.length} bill
                     {unpaidBills.length === 1 ? "" : "s"}
@@ -1072,7 +1203,10 @@ export const UpcomingBills = (props) => {
           const monthlyIncome = monthlyIncomeFor(window);
           const isOpen = !!openWindows[index];
           const timeline = isOpen
-            ? insertTodayMarker(projectedTimelines[pastWindows.length + index], window.start, window.end, today)
+            ? insertJumpMarker(
+              insertTodayMarker(projectedTimelines[pastWindows.length + index], window.start, window.end, today),
+              window.start, window.end, jumpDate,
+            )
             : [];
 
           return (
@@ -1205,6 +1339,17 @@ export const UpcomingBills = (props) => {
           )}
         </div>
       )}
+      <ConfirmDialog
+        open={!!deletingItem}
+        title='Remove from timeline?'
+        confirmLabel='Remove'
+        busy={deleteBusy}
+        onCancel={() => setDeletingItem(null)}
+        onConfirm={confirmRemove}
+      >
+        Remove “{deletingItem?.label}” on {deletingItem ? formatDay(deletingItem.date) : ""} from the plan?
+        This removes only this occurrence. Recurring schedules, recorded history, and the actual bank balance stay unchanged.
+      </ConfirmDialog>
     </section>
   );
 };

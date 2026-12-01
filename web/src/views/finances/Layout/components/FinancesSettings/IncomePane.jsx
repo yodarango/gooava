@@ -21,15 +21,9 @@ const formatUSD = (value) =>
     currency: "USD",
   }).format(value);
 
-// e.g. "weekly · Fridays", "biweekly · every other week", "one-time · Oct 20"
+// e.g. "weekly · Fridays", "biweekly · every other week"
 const scheduleSummary = (income) => {
   const rule = income.recur_rule || {};
-
-  if (!income.recurring) {
-    if (!rule.date) return "one-time";
-    const date = new Date(rule.date + "T00:00:00");
-    return `one-time · ${date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
-  }
 
   switch (income.recurring) {
     case "weekly":
@@ -53,11 +47,11 @@ const scheduleSummary = (income) => {
 
 /*********************************************************************************************************
  * The Income tab: a title row ("Income" + plus icon that opens the add form) above the list of
- * saved income sources. Each row has edit (opens the form prefilled, inline in the income's card)
+ * recurring income sources. Each row has edit (opens the form prefilled, inline in the income's card)
  * and delete (with confirm).
  * ******************************************************************************************************
  */
-export const IncomePane = () => {
+export const IncomePane = ({ onChanged }) => {
   const { showToast } = useAppContext();
 
   const [formOpen, setFormOpen] = useState(false);
@@ -74,6 +68,7 @@ export const IncomePane = () => {
       setDeleting(null);
       showToast({ message: "Income deleted", type: "success" });
       setRefreshKey((key) => key + 1);
+      if (onChanged) onChanged();
     },
   });
 
@@ -99,13 +94,20 @@ export const IncomePane = () => {
     setFormOpen(true);
   };
 
-  const handleFormDone = () => {
+  const closeForm = () => {
     setFormOpen(false);
     setEditing(null);
-    setRefreshKey((key) => key + 1);
   };
 
-  const incomeList = Array.isArray(incomes.data) ? incomes.data : [];
+  const handleFormDone = () => {
+    closeForm();
+    setRefreshKey((key) => key + 1);
+    if (onChanged) onChanged();
+  };
+
+  const incomeList = (Array.isArray(incomes.data) ? incomes.data : []).filter(
+    (income) => income.recurring,
+  );
 
   return (
     <div className='income-pane-6yt3'>
@@ -129,7 +131,7 @@ export const IncomePane = () => {
       {formOpen && !editing && (
         <div className='income-pane-6yt3__form'>
           <IncomeForm
-            onCancel={handleFormDone}
+            onCancel={closeForm}
             onDone={handleFormDone}
             income={null}
             key='new'
@@ -141,7 +143,7 @@ export const IncomePane = () => {
         {incomes.loading && incomeList.length === 0 ? (
           <p className='income-pane-6yt3__empty'>Loading…</p>
         ) : incomeList.length === 0 ? (
-          <p className='income-pane-6yt3__empty'>No income yet — tap + to add one.</p>
+          <p className='income-pane-6yt3__empty'>No recurring income yet — tap + to add one.</p>
         ) : (
           <ul>
             {incomeList.map((income) => {
@@ -154,7 +156,7 @@ export const IncomePane = () => {
                 >
                   {isEditing ? (
                     <IncomeForm
-                      onCancel={handleFormDone}
+                      onCancel={closeForm}
                       onDone={handleFormDone}
                       income={editing}
                       key={editing.id}

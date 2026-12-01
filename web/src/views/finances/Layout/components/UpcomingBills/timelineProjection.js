@@ -49,3 +49,15 @@ export function insertTodayMarker(items, start, end, today) {
     ...items.slice(position),
   ];
 }
+
+// A jump target is visible even on a date without any income or bills.
+export function insertJumpMarker(items, start, end, date) {
+  if (!date || date < start || date >= end) return items;
+  const index = items.findIndex((item) => item.date >= date);
+  const position = index === -1 ? items.length : index;
+  return [
+    ...items.slice(0, position),
+    { type: "jump", date },
+    ...items.slice(position),
+  ];
+}

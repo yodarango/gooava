@@ -49,6 +49,9 @@ func runBillReminders() {
 		JOIN expenses e ON e.id = eo.expense_id
 		JOIN users u ON u.id = eo.user_id
 		WHERE eo.paid = 0
+		  AND NOT EXISTS (SELECT 1 FROM timeline_exclusions tx
+		      WHERE tx.user_id = eo.user_id AND tx.kind = 'expense'
+		        AND tx.source_id = eo.expense_id AND tx.occurred_on = eo.due_on)
 		  AND e.is_reminder_on = 1
 		  AND e.reminder_emails IS NOT NULL AND e.reminder_emails <> ''
 		  AND eo.due_on <= CURDATE() + INTERVAL 3 DAY

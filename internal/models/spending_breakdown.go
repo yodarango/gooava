@@ -51,6 +51,9 @@ const defaultMiscColor = "#8c8c8c"
 * Expenses not matching any user category are classified as "misc".
 **************************************************************************************/
 func GetSpendingBreakdown(userID uint) (*SpendingBreakdownResponse, error) {
+	if err := EnsureApprovedPaychecks(userID); err != nil {
+		return nil, err
+	}
 	now := time.Now()
 
 	// 1. Build chronological slice of the past 36 months ending with current month

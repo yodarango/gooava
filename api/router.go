@@ -87,6 +87,8 @@ func Router() http.Handler {
 	mux.HandleFunc("GET "+constants.ROUTE_GET_INCOME_ENTRIES, models.Authenticate(ListIncomeEntries))
 	mux.HandleFunc(constants.ROUTE_POST_INCOME_ENTRIES_APPROVE, models.Authenticate(ApproveIncomeEntry))
 	mux.HandleFunc(constants.ROUTE_POST_INCOME_ENTRIES_REJECT, models.Authenticate(RejectIncomeEntry))
+	mux.HandleFunc("GET "+constants.ROUTE_TIMELINE_EXCLUSIONS, models.Authenticate(ListTimelineExclusions))
+	mux.HandleFunc("POST "+constants.ROUTE_TIMELINE_EXCLUSIONS, models.Authenticate(ExcludeTimelineOccurrence))
 
 	// chat routes (authentication required) — the send endpoint is rate limited per
 	// client IP: every send is a paid OpenAI call.

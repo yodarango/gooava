@@ -45,6 +45,7 @@ const ROUTE_POST_INCOME_ENTRIES_REJECT = ROUTE_API_BASE + "/incomes/entries/reje
 const ROUTE_GET_BANK_BALANCE = ROUTE_API_BASE + "/finances/bank-balance"
 const ROUTE_POST_BANK_BALANCE = ROUTE_API_BASE + "/finances/bank-balance"
 const ROUTE_GET_FINANCE_PREFERENCES = ROUTE_API_BASE + "/finances/preferences"
+const ROUTE_TIMELINE_EXCLUSIONS = ROUTE_API_BASE + "/finances/timeline-exclusions"
 const ROUTE_POST_FINANCE_PREFERENCES = ROUTE_API_BASE + "/finances/preferences"
 const ROUTE_GET_SPENDING_BREAKDOWN = ROUTE_API_BASE + "/finances/spending-breakdown"
 

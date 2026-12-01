@@ -403,6 +403,9 @@ func listOccurrenceRows(userID uint, linkedOnly bool) ([]occurrenceMatchRow, err
 		FROM expense_occurrences eo
 		JOIN expenses e ON e.id = eo.expense_id
 		WHERE eo.user_id = ?
+		  AND NOT EXISTS (SELECT 1 FROM timeline_exclusions tx
+		      WHERE tx.user_id = eo.user_id AND tx.kind = 'expense'
+		        AND tx.source_id = eo.expense_id AND tx.occurred_on = eo.due_on)
 	`
 	args := []interface{}{userID}
 	if linkedOnly {

@@ -3,6 +3,7 @@ package models
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 )
 
 type Income struct {
@@ -147,9 +148,95 @@ func DeleteIncome(userID uint, id int64) error {
 }
 
 /**************************************************************************************
+* EnsureApprovedPaychecks materializes recurring income through today, starting on
+* the date the source was created. Existing recorded amounts are never overwritten.
+* Future occurrences stay projections rather than being reported as received income.
+**************************************************************************************/
+func EnsureApprovedPaychecks(userID uint) error {
+	rows, err := ModelsRepo.DB.Conn.Query(`
+		SELECT id, amount, recurring, recur_rule, DATE_FORMAT(created_at, '%Y-%m-%d')
+		FROM incomes WHERE user_id = ? AND recurring IS NOT NULL AND recurring <> ''`, userID)
+	if err != nil {
+		return fmt.Errorf("could not list paycheck schedules: %w", err)
+	}
+
+	type schedule struct {
+		id        int64
+		amount    float64
+		recurring string
+		rule      incomeRule
+		start     time.Time
+	}
+	schedules := []schedule{}
+	for rows.Next() {
+		var s schedule
+		var raw []byte
+		var created string
+		if err := rows.Scan(&s.id, &s.amount, &s.recurring, &raw, &created); err != nil {
+			rows.Close()
+			return fmt.Errorf("could not scan paycheck schedule: %w", err)
+		}
+		if err := json.Unmarshal(raw, &s.rule); err != nil {
+			rows.Close()
+			return fmt.Errorf("invalid paycheck schedule %d: %w", s.id, err)
+		}
+		s.start, err = parseLocalDate(created)
+		if err != nil {
+			rows.Close()
+			return fmt.Errorf("invalid paycheck creation date: %w", err)
+		}
+		schedules = append(schedules, s)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("could not read paycheck schedules: %w", err)
+	}
+	rows.Close()
+
+	if len(schedules) == 0 {
+		return nil
+	}
+	tx, err := ModelsRepo.DB.Conn.Begin()
+	if err != nil {
+		return fmt.Errorf("could not begin paycheck approval: %w", err)
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare(`INSERT INTO income_entries (user_id, income_id, occurred_on, amount, status)
+		VALUES (?, ?, ?, ?, 'approved') ON DUPLICATE KEY UPDATE id = income_entries.id`)
+	if err != nil {
+		return fmt.Errorf("could not prepare paycheck approval: %w", err)
+	}
+	defer stmt.Close()
+	now := time.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+	for _, s := range schedules {
+		var anchor *time.Time
+		for date := s.start; !date.After(today); date = date.AddDate(0, 0, 1) {
+			if !incomeOccursOn(s.recurring, s.rule, date, anchor) {
+				continue
+			}
+			if anchor == nil {
+				first := date
+				anchor = &first
+			}
+			if _, err := stmt.Exec(userID, s.id, date.Format("2006-01-02"), s.amount); err != nil {
+				return fmt.Errorf("could not automatically approve paycheck: %w", err)
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("could not commit paycheck approvals: %w", err)
+	}
+	return nil
+}
+
+/**************************************************************************************
 * ListIncomeEntries returns the user's approval-ledger entries, newest first.
 **************************************************************************************/
 func ListIncomeEntries(userID uint) ([]IncomeEntry, error) {
+	if err := EnsureApprovedPaychecks(userID); err != nil {
+		return nil, err
+	}
 	query := `
 		SELECT id, income_id, DATE_FORMAT(occurred_on, '%Y-%m-%d'), amount, status
 		FROM income_entries

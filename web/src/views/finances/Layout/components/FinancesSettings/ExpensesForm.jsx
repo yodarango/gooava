@@ -132,7 +132,7 @@ export const ExpensesForm = (props) => {
 
   const create = usePost({
     url: API_POST_EXPENSES,
-    callback: handleSaved("Expense added"),
+    callback: handleSaved(recurring ? "Expense added" : "One-time expense added"),
   });
 
   const update = usePost({

@@ -12,7 +12,7 @@ import (
 // the paycheck plan shows this many windows unless the user picks another allowed value
 const defaultPaycheckWindows = 6
 
-var allowedPaycheckWindows = map[int]bool{3: true, 6: true, 9: true, 12: true, 24: true, 36: true}
+var allowedPaycheckWindows = map[int]bool{3: true, 6: true, 9: true, 12: true, 24: true, 36: true, 60: true, 120: true}
 
 /************************************************************************
 * Returns the authenticated user's finances preferences, with defaults for
@@ -86,7 +86,7 @@ func SaveFinancePreferences(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !allowedPaycheckWindows[*requestBody.PaycheckWindows] {
-		httpResponse.Error = "paycheck_windows must be one of 3, 6, 9, 12, 24, 36"
+		httpResponse.Error = "paycheck_windows must be one of 3, 6, 9, 12, 24, 36, 60, 120"
 		httpResponse.Success = false
 		httpResponse.Data = nil
 		httpResponse.Send(w)

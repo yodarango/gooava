@@ -50,6 +50,7 @@ export const API_POST_BANK_BALANCE = API_BASE + "/finances/bank-balance";
 export const API_GET_FINANCE_PREFERENCES = API_BASE + "/finances/preferences";
 export const API_POST_FINANCE_PREFERENCES = API_BASE + "/finances/preferences";
 export const API_GET_SPENDING_BREAKDOWN = API_BASE + "/finances/spending-breakdown";
+export const API_TIMELINE_EXCLUSIONS = API_BASE + "/finances/timeline-exclusions";
 
 // api milestone routes
 export const API_GET_MILESTONES = API_BASE + "/milestones";

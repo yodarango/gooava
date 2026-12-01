@@ -254,7 +254,10 @@ func chatToolBills(userID uint, from, to, status string) (string, error) {
 	query := `SELECT e.label, e.category, eo.amount, DATE_FORMAT(eo.due_on, '%Y-%m-%d'), eo.paid
 		FROM expense_occurrences eo
 		JOIN expenses e ON e.id = eo.expense_id
-		WHERE eo.user_id = ? AND eo.due_on >= ? AND eo.due_on <= ?`
+		WHERE eo.user_id = ? AND eo.due_on >= ? AND eo.due_on <= ?
+		AND NOT EXISTS (SELECT 1 FROM timeline_exclusions tx
+		  WHERE tx.user_id = eo.user_id AND tx.kind = 'expense'
+		    AND tx.source_id = eo.expense_id AND tx.occurred_on = eo.due_on)`
 	if status != "all" {
 		query += " AND eo.paid = 0"
 	}
@@ -523,6 +526,9 @@ func nextIncomeDates(income Income, from time.Time, count int) []string {
 * get_income_history: recorded paycheck entries in the window, newest first.
 **************************************************************************************/
 func chatToolIncomeHistory(userID uint, from, to string) (string, error) {
+	if err := EnsureApprovedPaychecks(userID); err != nil {
+		return "", err
+	}
 	rows, err := ModelsRepo.DB.Conn.Query(
 		`SELECT i.label, DATE_FORMAT(ie.occurred_on, '%Y-%m-%d'), ie.amount, ie.status
 		 FROM income_entries ie

@@ -1,7 +1,6 @@
 import { usePlaidOAuthResume } from "./components/PlaidConnect/usePlaidConnect";
 import { FinancesSettings } from "./components/FinancesSettings/FinancesSettings";
 import { FinancesBreakdown } from "./components/FinancesBreakdown/FinancesBreakdown";
-import { IncomeApprovals } from "./components/IncomeApprovals/IncomeApprovals";
 import { UpcomingBills } from "./components/UpcomingBills/UpcomingBills";
 import { BankBalance } from "./components/BankBalance/BankBalance";
 import { PlaidConnect } from "./components/PlaidConnect/PlaidConnect";
@@ -24,6 +23,7 @@ import {
 import { Pencil, Check, X } from "lucide"; // data, not components
 import { MorphIcon } from "morphicons/react";
 import { useEffect, useState } from "react";
+import { useOutletContext } from "react-router-dom";
 
 // styles
 import "./Layout.css";
@@ -50,6 +50,7 @@ export const Layout = () => {
   const [refreshKey, setRefreshKey] = useState(0);
   // The current month's projected leftover, reported by the plan card below.
   const [planLeft, setPlanLeft] = useState(null);
+  const { jumpRequest } = useOutletContext();
 
   // Bank connection status — when connected, the manual balance card and the
   // connect card are swapped for live bank data.
@@ -231,13 +232,11 @@ export const Layout = () => {
       </div>
       <PaydayStrip />
 
-      {/* incomes awaiting the user's approval before they count toward the plan */}
-      <IncomeApprovals onDecided={() => setRefreshKey((key) => key + 1)} />
-
       <UpcomingBills
         refreshKey={refreshKey}
         manualBalance={balance}
         onPlanComputed={setPlanLeft}
+        jumpRequest={jumpRequest}
       />
 
       {/* The connect card goes away once a bank is linked (and stays hidden
