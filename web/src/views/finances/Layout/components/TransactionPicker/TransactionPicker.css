@@ -3,6 +3,12 @@
   flex-direction: column;
   gap: var(--dr-spacing-3);
 
+  .transaction-picker-9qw1__description {
+    color: rgba(var(--dr-beta-rgb), 0.65);
+    font-size: var(--dr-font-size-5);
+    margin: 0;
+  }
+
   .transaction-picker-9qw1__search-wrap {
     position: relative;
   }
@@ -74,6 +80,11 @@
 
     &:hover {
       background-color: rgba(var(--dr-delta-rgb), 0.08);
+    }
+
+    &:disabled {
+      cursor: wait;
+      opacity: 0.6;
     }
   }
 

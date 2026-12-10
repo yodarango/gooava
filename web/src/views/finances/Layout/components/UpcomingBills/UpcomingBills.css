@@ -264,6 +264,7 @@
     }
   }
 
+  .upcoming-bills-5xk3__link,
   .upcoming-bills-5xk3__delete {
     display: flex;
     align-items: center;
@@ -278,7 +279,6 @@
     cursor: pointer;
 
     &:hover, &:focus-visible {
-      color: var(--dr-danger);
       background: rgba(var(--dr-beta-rgb), 0.06);
     }
 
@@ -286,6 +286,17 @@
       opacity: 0.4;
       cursor: not-allowed;
     }
+  }
+
+  .upcoming-bills-5xk3__delete:hover,
+  .upcoming-bills-5xk3__delete:focus-visible {
+    color: var(--dr-danger);
+  }
+
+  .upcoming-bills-5xk3__link:hover,
+  .upcoming-bills-5xk3__link:focus-visible,
+  .upcoming-bills-5xk3__link.linked {
+    color: var(--dr-success);
   }
 
   /* Highlight a past-due month's accordion header. */
@@ -355,6 +366,17 @@
     gap: 0.4rem;
     margin-top: var(--dr-spacing-1);
     margin-left: 4.4rem;
+  }
+
+  .upcoming-bills-5xk3__filter {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--dr-spacing-2);
+    margin: var(--dr-spacing-2) 0 0 4.4rem;
+    color: rgba(var(--dr-beta-rgb), 0.7);
+    font-size: var(--dr-font-size-5);
+    cursor: pointer;
   }
 
   .upcoming-bills-5xk3__stat {

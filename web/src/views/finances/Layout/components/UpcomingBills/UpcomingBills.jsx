@@ -1,5 +1,6 @@
 import { useAppContext } from "../../../../context/appContextProvider";
-import { insertJumpMarker, insertTodayMarker, projectTimelineShortfalls } from "./timelineProjection";
+import { TransactionPicker } from "../TransactionPicker/TransactionPicker";
+import { filterUnpaidBills, insertJumpMarker, insertTodayMarker, projectTimelineShortfalls } from "./timelineProjection";
 import { jumpMonthOffset } from "../../dateJump";
 import {
   API_POST_EXPENSE_OCCURRENCES_ENSURE,
@@ -12,6 +13,7 @@ import {
   API_GET_INCOME_ENTRIES,
   API_GET_PLAID_ACCOUNTS,
   API_POST_EXPENSES,
+  API_POST_EXPENSES_LINK,
   API_GET_INCOMES,
   API_GET_EXPENSES,
 } from "@constants";
@@ -25,8 +27,8 @@ import {
   useGet,
   usePost,
 } from "@utils";
-import { ConfirmDialog, Dropdown } from "@ds";
-import { Pencil, Check, X, ChevronDown, Trash2 } from "lucide"; // data, not components
+import { ConfirmDialog, Dropdown, Loading, Switch } from "@ds";
+import { Pencil, Check, X, ChevronDown, Link2, Trash2 } from "lucide"; // data, not components
 import { MorphIcon } from "morphicons/react";
 import { useEffect, useRef, useState } from "react";
 
@@ -82,6 +84,7 @@ export const UpcomingBills = (props) => {
   });
   const exclusions = useGet({ url: API_TIMELINE_EXCLUSIONS, dependencies: [refreshKey] });
   const [deletingItem, setDeletingItem] = useState(null);
+  const [linkingFor, setLinkingFor] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [locallyExcluded, setLocallyExcluded] = useState([]);
 
@@ -152,11 +155,37 @@ export const UpcomingBills = (props) => {
   const [occurrenceMap, setOccurrenceMap] = useState({});
   // a token that re-runs the ensure pass after a manual (un)mark
   const [occurrenceRefresh, setOccurrenceRefresh] = useState(0);
+  const [pendingPayment, setPendingPayment] = useState(null);
+  const pendingPaymentRef = useRef(null);
   // guards against re-ensuring the same range on every render
   const ensuredRangeRef = useRef("");
 
+  const linkExpense = usePost({
+    url: API_POST_EXPENSES_LINK,
+    callback: (data) => {
+      if (!data) return;
+      setLinkingFor(null);
+      expenses.refetch();
+      ensuredRangeRef.current = "";
+      setOccurrenceRefresh((key) => key + 1);
+      showToast({
+        message: data.linked_label
+          ? `Linked to "${data.linked_label}" — matching occurrences are marked paid automatically`
+          : "Link removed",
+        type: "success",
+      });
+    },
+  });
+
+  useEffect(() => {
+    if (linkExpense.error) {
+      showToast({ message: String(linkExpense.error), type: "danger" });
+    }
+  }, [linkExpense.error]);
+
   // Which month cards are open — all closed by default.
   const [openWindows, setOpenWindows] = useState({});
+  const [unpaidOnlyByMonth, setUnpaidOnlyByMonth] = useState({});
   const [jumpDate, setJumpDate] = useState(null);
   const pendingJumpRef = useRef(false);
 
@@ -170,6 +199,23 @@ export const UpcomingBills = (props) => {
 
   const toggleWindow = (index) =>
     setOpenWindows((prev) => ({ ...prev, [index]: !prev[index] }));
+
+  const monthFilter = (window) => {
+    const key = formatDateKey(window.start);
+    return (
+      <label className='upcoming-bills-5xk3__filter'>
+        <Switch
+          checked={!!unpaidOnlyByMonth[key]}
+          onChange={(checked) => setUnpaidOnlyByMonth((previous) => ({ ...previous, [key]: checked }))}
+          ariaLabel={`Unpaid only for ${window.start.toLocaleDateString("en-US", { month: "long", year: "numeric" })}`}
+        />
+        <span>Unpaid only</span>
+      </label>
+    );
+  };
+
+  const filterTimeline = (timeline, window) =>
+    filterUnpaidBills(timeline, unpaidOnlyByMonth[formatDateKey(window.start)]);
 
   useEffect(() => {
     if (!jumpRequest || preferences.loading) return;
@@ -319,20 +365,39 @@ export const UpcomingBills = (props) => {
   const isBillPaid = (expenseId, date) =>
     !!occurrenceFor(expenseId, date)?.paid;
 
-  // manual (un)mark — posts then re-runs the ensure pass to refresh paid state
-  const markPaid = usePost({
-    url: API_POST_EXPENSE_OCCURRENCES_PAID,
-    callback: (data) => {
-      if (!data) return;
-      ensuredRangeRef.current = ""; // force a re-ensure
-      setOccurrenceRefresh((key) => key + 1);
-    },
-  });
-
-  const togglePaid = (expenseId, date) => {
+  // Keep the clicked date loading until the saved state has been reloaded.
+  const togglePaid = async (expenseId, date) => {
     const occurrence = occurrenceFor(expenseId, date);
-    if (!occurrence) return; // entry not ensured yet
-    markPaid.post({ id: occurrence.id, paid: !occurrence.paid });
+    if (!occurrence || pendingPaymentRef.current) return;
+    const pending = {
+      id: occurrence.id,
+      key: `${expenseId}:${formatDateKey(date)}`,
+      paid: !occurrence.paid,
+      saved: false,
+    };
+    pendingPaymentRef.current = pending;
+    setPendingPayment(pending);
+    try {
+      const response = await fetch(API_POST_EXPENSE_OCCURRENCES_PAID, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + localStorage.getItem("auth"),
+        },
+        body: JSON.stringify({ id: pending.id, paid: pending.paid }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.errors || "Could not update bill payment");
+      }
+      pending.saved = true;
+      ensuredRangeRef.current = "";
+      setOccurrenceRefresh((key) => key + 1);
+    } catch (error) {
+      pendingPaymentRef.current = null;
+      setPendingPayment(null);
+      showToast({ message: error.message || "Could not update bill payment", type: "danger" });
+    }
   };
 
   // the occurrence row's amount wins over the expense default — it carries the
@@ -620,6 +685,8 @@ export const UpcomingBills = (props) => {
       });
     }
 
+    // Only a refresh started after the save can complete that payment's loading state.
+    const paymentForRefresh = pendingPaymentRef.current?.saved ? pendingPaymentRef.current : null;
     let cancelled = false;
     const ensure = async () => {
       try {
@@ -636,7 +703,10 @@ export const UpcomingBills = (props) => {
           }),
         });
         const result = await response.json();
-        if (cancelled || !result.success) return;
+        if (cancelled) return;
+        if (!response.ok || !result.success) {
+          throw new Error(result.errors || "Could not refresh bill payments");
+        }
 
         const map = {};
         for (const o of result.data || []) {
@@ -645,8 +715,32 @@ export const UpcomingBills = (props) => {
         ensuredRangeRef.current = occurrenceSignature;
         setOccurrenceMap(map);
         setOccurrencesLoaded(true);
+        if (paymentForRefresh && pendingPaymentRef.current === paymentForRefresh) {
+          pendingPaymentRef.current = null;
+          setPendingPayment(null);
+        }
       } catch {
-        // network/parse failure — leave the plan rendering unpaid rather than break it
+        if (cancelled) return;
+        const pending = paymentForRefresh;
+        if (pending && pendingPaymentRef.current === pending) {
+          // The save succeeded even though the subsequent reload failed.
+          setOccurrenceMap((previous) => {
+            const occurrence = previous[pending.key];
+            if (!occurrence || occurrence.id !== pending.id) return previous;
+            return {
+              ...previous,
+              [pending.key]: {
+                ...occurrence,
+                paid: pending.paid,
+                paid_source: pending.paid ? "manual" : "",
+                paid_transaction_id: "",
+              },
+            };
+          });
+          pendingPaymentRef.current = null;
+          setPendingPayment(null);
+          showToast({ message: "Payment saved, but bills could not be refreshed", type: "danger" });
+        }
       }
     };
     ensure();
@@ -769,6 +863,7 @@ export const UpcomingBills = (props) => {
   const renderBillRow = (bill, pastDue = false, short = false, balanceAfter = null) => {
     const occurrence = occurrenceFor(bill.expense.id, bill.date);
     const paid = !!occurrence?.paid;
+    const paymentLoading = !!pendingPayment && occurrence?.id === pendingPayment.id;
     const isMilestone = bill.expense.category === "milestone";
     const showPastDue = pastDue && !paid && !isMilestone;
     const categoryColor = categoryColors.get(bill.expense.category) || "#454243";
@@ -790,22 +885,29 @@ export const UpcomingBills = (props) => {
           style={{ "--category-color": categoryColor, "--category-contrast": contrastColor }}
           onClick={() => togglePaid(bill.expense.id, bill.date)}
           aria-label={
-            paid
+            paymentLoading
+              ? `Updating ${bill.expense.label} payment status`
+              : paid
               ? `Mark ${bill.expense.label} unpaid`
               : `Mark ${bill.expense.label} paid`
           }
           aria-pressed={paid}
+          aria-busy={paymentLoading}
           title={
-            paid
+            paymentLoading
+              ? "Updating payment status"
+              : paid
               ? occurrence.paid_source === "auto"
                 ? "Paid — matched a bank transaction"
                 : "Paid — marked manually"
               : "Mark as paid"
           }
-          disabled={!occurrence || markPaid.loading}
+          disabled={!occurrence || !!pendingPayment}
           type='button'
         >
-          {bill.date.getDate()}
+          {paymentLoading
+            ? <Loading size={22} color='currentColor' aria-hidden='true' />
+            : bill.date.getDate()}
         </button>
 
         <div className='upcoming-bills-5xk3__row-card'>
@@ -910,6 +1012,19 @@ export const UpcomingBills = (props) => {
               </span>
             )}
           </div>
+          {bill.expense.category !== "put away" && (
+            <button
+              className={`upcoming-bills-5xk3__link ${bill.expense.linked_label ? "linked" : ""}`}
+              onClick={() => setLinkingFor(bill.expense)}
+              aria-label={`Link ${bill.expense.label} to a transaction`}
+              title={bill.expense.linked_label
+                ? `Linked to ${bill.expense.linked_label} — manage transaction link`
+                : "Link this expense to a transaction for all occurrences"}
+              type='button'
+            >
+              <MorphIcon icon={Link2} label='Link transaction' size={16} />
+            </button>
+          )}
           {removeButton("expense", bill.expense.id, bill.date, bill.expense.label)}
         </div>
       </li>
@@ -1114,6 +1229,7 @@ export const UpcomingBills = (props) => {
           const timeline = isOpen
             ? insertJumpMarker(projectedTimelines[pastIndex], window.start, window.end, jumpDate)
             : [];
+          const visibleTimeline = filterTimeline(timeline, window);
 
           return (
             <div
@@ -1165,8 +1281,12 @@ export const UpcomingBills = (props) => {
                       <span>{monthlyIncome === null ? "—" : formatUSD(monthlyIncome)}</span>
                     </div>
                   </div>
+                  {monthFilter(window)}
+                  {unpaidOnlyByMonth[formatDateKey(window.start)] && unpaidBills.length === 0 && (
+                    <p className='upcoming-bills-5xk3__none'>No unpaid bills this month</p>
+                  )}
                   <ul className='upcoming-bills-5xk3__list'>
-                    {timeline.map(renderTimelineItem)}
+                    {visibleTimeline.map(renderTimelineItem)}
                   </ul>
                 </div>
               )}
@@ -1208,6 +1328,7 @@ export const UpcomingBills = (props) => {
               window.start, window.end, jumpDate,
             )
             : [];
+          const visibleTimeline = filterTimeline(timeline, window);
 
           return (
             <div
@@ -1295,12 +1416,17 @@ export const UpcomingBills = (props) => {
                     </div>
                   </div>
 
-                  {displayBills.length === 0 && monthlyIncomeItems(window).length === 0 && (
+                  {monthFilter(window)}
+                  {unpaidOnlyByMonth[formatDateKey(window.start)] &&
+                    !visibleTimeline.some((item) => item.type === "bill") && (
+                    <p className='upcoming-bills-5xk3__none'>No unpaid bills this month</p>
+                  )}
+                  {!unpaidOnlyByMonth[formatDateKey(window.start)] && displayBills.length === 0 && monthlyIncomeItems(window).length === 0 && (
                     <p className='upcoming-bills-5xk3__none'>No income or bills scheduled</p>
                   )}
-                  {timeline.length > 0 && (
+                  {visibleTimeline.length > 0 && (
                     <ul className='upcoming-bills-5xk3__list'>
-                      {timeline.map(renderTimelineItem)}
+                      {visibleTimeline.map(renderTimelineItem)}
                     </ul>
                   )}
                 </div>
@@ -1338,6 +1464,24 @@ export const UpcomingBills = (props) => {
             </>
           )}
         </div>
+      )}
+      {linkingFor && (
+        <TransactionPicker
+          open
+          title={`Link "${linkingFor.label}" to a transaction`}
+          description={linkingFor.recurring
+            ? "This link applies to every occurrence of this expense, including future months. Matching settled transactions can mark bills paid automatically."
+            : "Matching settled transactions can mark this expense paid automatically."}
+          initialQuery={linkingFor.linked_label || ""}
+          onClose={() => setLinkingFor(null)}
+          onSelect={(txn) =>
+            linkExpense.post({ id: linkingFor.id, transaction_id: txn.transaction_id })
+          }
+          onUnlink={linkingFor.linked_label
+            ? () => linkExpense.post({ id: linkingFor.id, transaction_id: "" })
+            : undefined}
+          busy={linkExpense.loading}
+        />
       )}
       <ConfirmDialog
         open={!!deletingItem}

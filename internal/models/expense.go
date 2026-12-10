@@ -1,6 +1,7 @@
 package models
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 )
@@ -198,5 +199,17 @@ func SetExpenseLinkedLabel(userID uint, expenseID int64, linkedLabel string) (bo
 		return false, fmt.Errorf("could not verify expense link update: %w", err)
 	}
 
-	return rowsAffected > 0, nil
+	if rowsAffected > 0 {
+		return true, nil
+	}
+	// MySQL reports zero changed rows when the requested link is already saved.
+	var id int64
+	err = ModelsRepo.DB.Conn.QueryRow("SELECT id FROM expenses WHERE id = ? AND user_id = ?", expenseID, userID).Scan(&id)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("could not verify expense link: %w", err)
+	}
+	return true, nil
 }

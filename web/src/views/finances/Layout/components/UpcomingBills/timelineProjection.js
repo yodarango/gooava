@@ -61,3 +61,8 @@ export function insertJumpMarker(items, start, end, date) {
     ...items.slice(position),
   ];
 }
+
+// Filter only bill rows after projection; income and date markers remain visible.
+export function filterUnpaidBills(items, unpaidOnly) {
+  return unpaidOnly ? items.filter((item) => item.type !== "bill" || !item.paid) : items;
+}

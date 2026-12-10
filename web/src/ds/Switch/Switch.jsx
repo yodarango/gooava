@@ -1,5 +1,3 @@
-import React from "react";
-
 // styles
 import "./Switch.css";
 
@@ -14,10 +12,11 @@ export const Switch = ({
   success,
   color,
   className = "",
+  ariaLabel,
 }) => {
-  const handleToggle = () => {
+  const handleToggle = (event) => {
     if (!disabled && onChange) {
-      onChange(!checked);
+      onChange(event.target.checked);
     }
   };
 
@@ -51,19 +50,17 @@ export const Switch = ({
   return (
     <div
       className={switchClassName}
-      onClick={handleToggle}
-      role='switch'
-      aria-checked={checked}
-      aria-disabled={disabled}
       style={customStyle}
     >
       <div className='custom-switch-track'></div>
       <div className={thumbClassName}></div>
       <input
         type='checkbox'
+        role='switch'
+        aria-label={ariaLabel}
         className='custom-switch-input'
         checked={checked}
-        onChange={() => {}}
+        onChange={handleToggle}
         disabled={disabled}
       />
     </div>

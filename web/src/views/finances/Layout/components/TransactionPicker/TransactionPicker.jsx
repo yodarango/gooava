@@ -24,11 +24,11 @@ const formatDate = (dateString) => {
  * as text and amounts as a dollar substring ("12" or "12.99").
  *
  * Props: open, onClose, onSelect(txn), onUnlink (optional — renders an Unlink footer button),
- * title and initialQuery. Mount it only while open so the transactions refetch every time.
+ * title, description, busy and initialQuery. Mount it only while open so the transactions refetch every time.
  * ******************************************************************************************************
  */
 export const TransactionPicker = (props) => {
-  const { open, onClose, onSelect, onUnlink, initialQuery = "", title = "Link a transaction" } = props;
+  const { open, onClose, onSelect, onUnlink, initialQuery = "", title = "Link a transaction", description, busy = false } = props;
 
   const [query, setQuery] = useState(initialQuery);
   const searchRef = useRef(null);
@@ -55,6 +55,7 @@ export const TransactionPicker = (props) => {
   return (
     <Modal open={open} onClose={onClose} title={title} zIndex={16}>
       <div className='transaction-picker-9qw1'>
+        {description && <p className='transaction-picker-9qw1__description'>{description}</p>}
         <div className='transaction-picker-9qw1__search-wrap'>
           <Input
             ref={searchRef}
@@ -100,6 +101,7 @@ export const TransactionPicker = (props) => {
                   <button
                     className='transaction-picker-9qw1__row'
                     onClick={() => onSelect(txn)}
+                    disabled={busy}
                     type='button'
                   >
                     <div className='transaction-picker-9qw1__details'>
@@ -133,7 +135,7 @@ export const TransactionPicker = (props) => {
         )}
 
         {onUnlink && (
-          <Button secondary onClick={onUnlink} className='w-100'>
+          <Button secondary onClick={onUnlink} disabled={busy} className='w-100'>
             Unlink
           </Button>
         )}
