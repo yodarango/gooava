@@ -6,6 +6,7 @@ import (
 	"gooava/constants"
 	"gooava/internal/lib"
 	"gooava/internal/models"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -350,7 +351,7 @@ func SendChatMessage(w http.ResponseWriter, r *http.Request) {
 
 	// best-effort bookkeeping — the reply is persisted, never fail the request here
 	if err := models.TouchConversation(requestBody.ConversationID); err != nil {
-		fmt.Printf("chat: could not touch conversation %d: %v\n", requestBody.ConversationID, err)
+		log.Printf("ERROR chat: could not touch conversation %d: %v", requestBody.ConversationID, err)
 	}
 	titleRunes := []rune(content)
 	title := content
@@ -358,7 +359,7 @@ func SendChatMessage(w http.ResponseWriter, r *http.Request) {
 		title = string(titleRunes[:60])
 	}
 	if err := models.SetConversationTitleIfDefault(authUser.Id, requestBody.ConversationID, title); err != nil {
-		fmt.Printf("chat: could not auto-title conversation %d: %v\n", requestBody.ConversationID, err)
+		log.Printf("ERROR chat: could not auto-title conversation %d: %v", requestBody.ConversationID, err)
 	}
 
 	httpResponse.Data = map[string]interface{}{

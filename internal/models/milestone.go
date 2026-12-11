@@ -2,6 +2,7 @@ package models
 
 import (
 	"fmt"
+	"log"
 	"math"
 	"sort"
 	"time"
@@ -134,7 +135,7 @@ func GetMilestone(userID uint, id int64) (*MilestoneWithProgress, error) {
 **************************************************************************************/
 func ListMilestones(userID uint) ([]MilestoneWithProgress, error) {
 	if err := SyncMilestones(userID); err != nil {
-		fmt.Printf("warning: sync milestones failed: %v\n", err)
+		log.Printf("ERROR sync milestones failed: %v", err)
 	}
 
 	rows, err := ModelsRepo.DB.Conn.Query(

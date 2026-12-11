@@ -3,6 +3,8 @@ package models
 import (
 	"fmt"
 	"gooava/internal/lib"
+	"log"
+	"runtime/debug"
 	"strings"
 	"time"
 )
@@ -17,6 +19,12 @@ import (
 **************************************************************************************/
 func StartBillReminderLoop() {
 	go func() {
+		defer func() {
+			if value := recover(); value != nil {
+				log.Printf("ERROR bill reminder panic: %v\n%s", value, debug.Stack())
+				panic(value)
+			}
+		}()
 		runBillReminders()
 		for range time.Tick(time.Hour) {
 			runBillReminders()
@@ -57,7 +65,7 @@ func runBillReminders() {
 		  AND eo.due_on <= CURDATE() + INTERVAL 3 DAY
 	`)
 	if err != nil {
-		fmt.Printf("bill reminders: could not load due occurrences: %v\n", err)
+		log.Printf("ERROR bill reminders: could not load due occurrences: %v", err)
 		return
 	}
 	defer rows.Close()
@@ -70,10 +78,14 @@ func runBillReminders() {
 			&reminder.DueOn, &reminder.Amount, &reminder.Label, &reminder.Emails,
 			&reminder.FirstName,
 		); err != nil {
-			fmt.Printf("bill reminders: could not scan occurrence: %v\n", err)
+			log.Printf("ERROR bill reminders: could not scan occurrence: %v", err)
 			return
 		}
 		reminders = append(reminders, reminder)
+	}
+	if err := rows.Err(); err != nil {
+		log.Printf("ERROR bill reminders: could not read occurrences: %v", err)
+		return
 	}
 
 	today := time.Now().Truncate(24 * time.Hour)
@@ -81,6 +93,7 @@ func runBillReminders() {
 	for _, reminder := range reminders {
 		dueOn, err := time.Parse("2006-01-02", reminder.DueOn)
 		if err != nil {
+			log.Printf("ERROR bill reminders: invalid due date for occurrence %d: %v", reminder.OccurrenceID, err)
 			continue
 		}
 		daysUntil := int(dueOn.Sub(today).Hours() / 24)
@@ -105,11 +118,15 @@ func runBillReminders() {
 			reminder.UserID, reminder.ExpenseID, reminder.OccurrenceID, kind,
 		)
 		if err != nil {
-			fmt.Printf("bill reminders: could not log reminder: %v\n", err)
+			log.Printf("ERROR bill reminders: could not log reminder: %v", err)
 			continue
 		}
 		claimed, err := result.RowsAffected()
-		if err != nil || claimed == 0 {
+		if err != nil {
+			log.Printf("ERROR bill reminders: could not check claimed reminder: %v", err)
+			continue
+		}
+		if claimed == 0 {
 			continue // already sent today
 		}
 
@@ -127,12 +144,14 @@ func runBillReminders() {
 		dueDisplay := dueOn.Format("Jan 2")
 		emailService := lib.NewEmailService()
 		if err := emailService.SendBillReminderEmail(recipients, reminder.FirstName, reminder.Label, amount, dueDisplay, timing); err != nil {
-			fmt.Printf("bill reminders: could not send %s reminder for %v: %v\n", kind, reminder.Label, err)
+			log.Printf("ERROR bill reminders: could not send %s reminder for occurrence %d: %v", kind, reminder.OccurrenceID, err)
 			// free the slot so the next tick retries instead of losing the reminder
-			ModelsRepo.DB.Conn.Exec(
+			if _, err := ModelsRepo.DB.Conn.Exec(
 				"DELETE FROM expense_reminders WHERE occurrence_id = ? AND kind = ? AND sent_for_date = CURDATE()",
 				reminder.OccurrenceID, kind,
-			)
+			); err != nil {
+				log.Printf("ERROR bill reminders: could not release reminder slot: %v", err)
+			}
 		}
 	}
 }

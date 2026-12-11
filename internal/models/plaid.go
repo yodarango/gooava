@@ -3,6 +3,7 @@ package models
 import (
 	"fmt"
 	"gooava/internal/utils"
+	"log"
 	"strings"
 )
 
@@ -65,7 +66,7 @@ func loadAccessToken(itemDBID int64, stored string) (string, error) {
 		// legacy plaintext row — re-encrypt it now so the plaintext does not linger
 		if encrypted, err := utils.EncryptString(stored); err == nil {
 			if _, err := ModelsRepo.DB.Conn.Exec("UPDATE plaid_items SET access_token = ? WHERE id = ?", encrypted, itemDBID); err != nil {
-				fmt.Printf("warning: could not re-encrypt legacy plaid token: %v\n", err)
+				log.Printf("ERROR could not re-encrypt legacy plaid token: %v", err)
 			}
 		}
 		return stored, nil

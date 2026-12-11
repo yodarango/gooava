@@ -37,6 +37,8 @@ services:
       # do NOT mount the repo (".:/app") — it would expose the host's .env
       # inside the container; the image already ships binary, templates, dist
       - ${HOST_DATA_PATH:-./data}:/app/data
+      # Persist error logs in the app-root logs directory on the host.
+      - ./logs:/root/logs
     depends_on:
       gooava_mysql:
         condition: service_healthy

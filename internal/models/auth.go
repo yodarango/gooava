@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"gooava/constants"
+	"log"
 	"net/http"
 	"os"
 	"strings"
@@ -126,7 +127,7 @@ func Authenticate(next http.HandlerFunc) http.HandlerFunc {
 
 		// this user is not authenticated
 		if tokenString == "" || verificationErr != nil {
-			fmt.Println("Failed to verify token: ", verificationErr)
+			log.Printf("ERROR failed to verify token: %v", verificationErr)
 
 			response.Error = "You need to authenticate before accessing this resource"
 			response.Data = nil

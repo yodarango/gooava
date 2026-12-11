@@ -7,6 +7,7 @@ import (
 	"gooava/internal/lib"
 	"gooava/internal/utils"
 	"io"
+	"log"
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
@@ -517,7 +518,7 @@ func (u *User) VerifyEmail(code string) (*string, error) {
 	emailService := lib.NewEmailService()
 	err = emailService.SendWelcomeEmail(u.Email, u.FirstName)
 	if err != nil {
-		fmt.Printf("Warning: Could not send welcome email: %v\n", err)
+		log.Printf("ERROR could not send welcome email: %v", err)
 	}
 
 	var authUser AuthUser
@@ -533,7 +534,7 @@ func (u *User) VerifyEmail(code string) (*string, error) {
 
 	token, err := authUser.GenerateJWT()
 	if err != nil {
-		fmt.Printf("I could not generate the auth token for this user: %v\n", err)
+		log.Printf("ERROR could not generate auth token: %v", err)
 	}
 	// Update user status
 	u.Status = StatusActive

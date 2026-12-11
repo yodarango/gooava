@@ -3,3 +3,4 @@ node_modules
 .env
 # Local data directory (MySQL data lives in the gooava_mysql_data docker volume)
 data/
+/logs/
