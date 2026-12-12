@@ -24,6 +24,7 @@
 }
 
 .chat-drawer-x7q2__header {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -31,6 +32,31 @@
   padding: var(--dr-spacing-4);
   border-bottom: 1px solid rgba(var(--dr-eta-rgb), 0.1);
 }
+
+.chat-drawer-x7q2__usage-track {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: rgba(var(--dr-beta-rgb), 0.1);
+}
+
+.chat-drawer-x7q2__usage-fill {
+  height: 100%;
+  transition: width 0.2s ease, background-color 0.2s ease;
+}
+
+.chat-drawer-x7q2__usage-fill.safe { background-color: #239653; }
+.chat-drawer-x7q2__usage-fill.warning { background-color: #d9a300; }
+.chat-drawer-x7q2__usage-fill.danger { background-color: #d93838; }
+
+.chat-drawer-x7q2__usage-label {
+  margin: 0.3rem 0 0;
+  color: rgba(var(--dr-beta-rgb), 0.7);
+  font-size: var(--dr-font-size-5);
+}
+
+.chat-drawer-x7q2__usage-label.warning { color: #997100; }
+.chat-drawer-x7q2__usage-label.danger { color: #c52c2c; }
 
 .chat-drawer-x7q2__title {
   color: var(--dr-beta);

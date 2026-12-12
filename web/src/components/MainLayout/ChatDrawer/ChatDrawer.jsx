@@ -4,6 +4,7 @@ import {
   API_POST_CHAT_CONVERSATIONS,
   API_POST_CHAT_CONVERSATIONS_DELETE,
   API_GET_CHAT_MESSAGES,
+  API_GET_CHAT_TOKEN_USAGE,
   API_POST_CHAT_MESSAGES,
 } from "@constants";
 import { ArrowLeft, Trash2, X } from "lucide"; // data, not components
@@ -126,7 +127,7 @@ const ConversationList = (props) => {
  * ******************************************************************************************************
  */
 const ChatView = (props) => {
-  const { conversation, onBack } = props;
+  const { conversation, onBack, onUsageChange } = props;
   const { showToast } = useAppContext();
 
   const [messages, setMessages] = useState([]);
@@ -139,6 +140,16 @@ const ChatView = (props) => {
   const history = useGet({
     url: API_GET_CHAT_MESSAGES + "?conversation_id=" + conversation.id,
   });
+
+  const usage = useGet({
+    url: API_GET_CHAT_TOKEN_USAGE + "?conversation_id=" + conversation.id,
+  });
+
+  useEffect(() => {
+    if (usage.loading) onUsageChange({ loading: true });
+    else if (usage.error || !usage.data) onUsageChange({ error: true });
+    else onUsageChange(usage.data);
+  }, [usage.data, usage.error, usage.loading, onUsageChange]);
 
   // hydrate the local list once the history lands
   useEffect(() => {
@@ -154,6 +165,7 @@ const ChatView = (props) => {
         data.user_message,
         data.assistant_message,
       ]);
+      usage.refetch();
     },
   });
 
@@ -161,6 +173,8 @@ const ChatView = (props) => {
   useEffect(() => {
     if (!send.error) return;
     setMessages((prev) => prev.filter((m) => m.id !== pendingIdRef.current));
+    history.refetch(); // failed sends can still have a persisted user message
+    usage.refetch();
     showToast({ message: String(send.error), type: "danger" });
   }, [send.error]);
 
@@ -278,6 +292,9 @@ export const ChatDrawer = (props) => {
   const { onClose } = props;
   const [activeConvo, setActiveConvo] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [usage, setUsage] = useState(null);
+  const percentage = !usage?.error && !usage?.loading && usage?.context_window ? (usage.input_tokens / usage.context_window) * 100 : null;
+  const usageLevel = percentage === null ? "unknown" : percentage >= 100 ? "danger" : percentage >= 80 ? "warning" : "safe";
 
   // close on Escape + lock body scroll while open
   useEffect(() => {
@@ -304,7 +321,33 @@ export const ChatDrawer = (props) => {
 
       <aside className='chat-drawer-x7q2__drawer'>
         <div className='chat-drawer-x7q2__header'>
-          <h2 className='chat-drawer-x7q2__title'>Finance assistant</h2>
+          {activeConvo && (
+            <div className='chat-drawer-x7q2__usage-track'>
+              {percentage !== null && (
+                <div
+                  className={`chat-drawer-x7q2__usage-fill ${usageLevel}`}
+                  role='progressbar'
+                  aria-label='Estimated conversation context used'
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.min(100, Math.round(percentage))}
+                  aria-valuetext={`${percentage.toFixed(1)}% of estimated context used`}
+                  style={{ width: `${Math.min(100, percentage)}%` }}
+                />
+              )}
+            </div>
+          )}
+          <div>
+            <h2 className='chat-drawer-x7q2__title'>Finance assistant</h2>
+            {activeConvo && (
+              <p className={`chat-drawer-x7q2__usage-label ${usageLevel}`} role='status'>
+                {usage?.loading || !usage ? "Checking context usage…" : usage.error ? "Context usage unavailable" :
+                  usageLevel === "danger" ? `Context limit reached (${percentage.toFixed(1)}% estimated). Messages may fail.` :
+                  usageLevel === "warning" ? `Approaching context limit (${percentage.toFixed(1)}% estimated).` :
+                  `Context used: ${percentage.toFixed(1)}% estimated`}
+              </p>
+            )}
+          </div>
           <button
             className='chat-drawer-x7q2__close'
             onClick={onClose}
@@ -320,8 +363,10 @@ export const ChatDrawer = (props) => {
             <ChatView
               key={activeConvo.id}
               conversation={activeConvo}
+              onUsageChange={setUsage}
               onBack={() => {
                 setActiveConvo(null);
+                setUsage(null);
                 setRefreshKey((key) => key + 1); // reflect new titles/activity
               }}
             />

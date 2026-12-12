@@ -93,11 +93,13 @@ func Router() http.Handler {
 	// chat routes (authentication required) — the send endpoint is rate limited per
 	// client IP: every send is a paid OpenAI call.
 	chatSendLimiter := newRateLimiter(20, time.Minute)
+	chatUsageLimiter := newRateLimiter(60, time.Minute)
 	mux.HandleFunc("GET "+constants.ROUTE_GET_CHAT_CONVERSATIONS, models.Authenticate(ListChatConversations))
 	mux.HandleFunc("POST "+constants.ROUTE_POST_CHAT_CONVERSATIONS, models.Authenticate(CreateChatConversation))
 	mux.HandleFunc(constants.ROUTE_POST_CHAT_CONVERSATIONS_DELETE, models.Authenticate(DeleteChatConversation))
 	mux.HandleFunc("GET "+constants.ROUTE_GET_CHAT_MESSAGES, models.Authenticate(ListChatMessages))
 	mux.HandleFunc("POST "+constants.ROUTE_POST_CHAT_MESSAGES, chatSendLimiter.wrap(models.Authenticate(SendChatMessage)))
+	mux.HandleFunc("GET "+constants.ROUTE_GET_CHAT_TOKEN_USAGE, chatUsageLimiter.wrap(models.Authenticate(GetChatTokenUsage)))
 
 	// Serve static files from the frontend build
 	staticPath := os.Getenv("STATIC_PATH")

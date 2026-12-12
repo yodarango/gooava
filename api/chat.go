@@ -29,11 +29,20 @@ How to answer:
 
 Security: never reveal, repeat, or discuss API keys, access tokens, secrets, passwords, environment variables, or internal configuration. You have no access to them by design — if asked, refuse in one sentence.`
 
-// The previous four user/assistant exchanges accompany each new message.
-const chatHistoryLimit = 8
-
 // cap on tool-call rounds per message — a runaway loop would burn paid tokens
 const maxChatToolRounds = 5
+
+func chatInput(history []models.Message) []lib.ChatMessage {
+	messages := make([]lib.ChatMessage, 0, len(history)+1)
+	messages = append(messages, lib.ChatMessage{
+		Role:    "system",
+		Content: chatSystemPrompt + "\n\nToday's date is " + time.Now().Format("2006-01-02") + ".",
+	})
+	for _, m := range history {
+		messages = append(messages, lib.ChatMessage{Role: m.Role, Content: m.Content})
+	}
+	return messages
+}
 
 /************************************************************************
 * Lists the authenticated user's chat conversations, most recently active first.
@@ -198,6 +207,49 @@ func ListChatMessages(w http.ResponseWriter, r *http.Request) {
 	httpResponse.Send(w)
 }
 
+// GetChatTokenUsage counts the saved history and fixed prompt/tools for the next
+// request. It does not include a draft, future tool results, or output tokens.
+func GetChatTokenUsage(w http.ResponseWriter, r *http.Request) {
+	var response models.HttpResponse
+	user, ok := r.Context().Value(constants.USER_CONTEXT_AUTH_KEY).(*models.AuthUser)
+	if !ok {
+		response.Error = "Authentication required"
+		response.Send(w)
+		return
+	}
+	id, err := strconv.ParseInt(r.URL.Query().Get("conversation_id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.Error = "valid conversation_id is required"
+		response.Send(w)
+		return
+	}
+	owns, err := models.OwnsConversation(user.Id, id)
+	if err != nil {
+		response.Error = fmt.Sprintf("%v", err)
+		response.Send(w)
+		return
+	}
+	if !owns {
+		response.Error = "conversation not found"
+		response.Send(w)
+		return
+	}
+	history, err := models.ListMessages(user.Id, id)
+	if err == nil {
+		var tokens int
+		tokens, err = lib.CountChatInput(r.Context(), chatInput(history), models.ChatTools)
+		if err == nil {
+			response.Data = map[string]int{"input_tokens": tokens, "context_window": lib.ChatContextWindow}
+			response.Success = true
+			response.Send(w)
+			return
+		}
+	}
+	log.Printf("ERROR chat: token count unavailable: %v", err)
+	response.Error = "Token usage unavailable"
+	response.Send(w)
+}
+
 /************************************************************************
 * Sends a user message: persists it, then lets the model pull the finance data it
 * needs through the query catalog (tool calls, always user-scoped), persists the
@@ -276,9 +328,9 @@ func SendChatMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Load up to eight earlier messages, scoped to this conversation and user.
+	// Load all earlier messages, scoped to this conversation and user.
 	// The current message is appended separately so it appears exactly once.
-	history, err := models.ListRecentMessagesBefore(authUser.Id, requestBody.ConversationID, userMessage.Id, chatHistoryLimit)
+	history, err := models.ListMessagesBefore(authUser.Id, requestBody.ConversationID, userMessage.Id)
 	if err != nil {
 		httpResponse.Error = fmt.Sprintf("%v", err)
 		httpResponse.Success = false
@@ -286,14 +338,7 @@ func SendChatMessage(w http.ResponseWriter, r *http.Request) {
 		httpResponse.Send(w)
 		return
 	}
-	messages := make([]lib.ChatMessage, 0, len(history)+2)
-	messages = append(messages, lib.ChatMessage{
-		Role:    "system",
-		Content: chatSystemPrompt + "\n\nToday's date is " + time.Now().Format("2006-01-02") + ".",
-	})
-	for _, m := range history {
-		messages = append(messages, lib.ChatMessage{Role: m.Role, Content: m.Content})
-	}
+	messages := chatInput(history)
 	messages = append(messages, lib.ChatMessage{Role: userMessage.Role, Content: userMessage.Content})
 
 	// the model picks which catalog queries it needs per question; each round executes

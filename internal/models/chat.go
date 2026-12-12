@@ -174,33 +174,32 @@ func ListMessages(userID uint, conversationID int64) ([]Message, error) {
 		}
 		messages = append(messages, m)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("could not read messages: %w", err)
+	}
 
 	return messages, nil
 }
 
 /**************************************************************************************
-* ListRecentMessagesBefore returns up to limit user/assistant messages before the given
+* ListMessagesBefore returns all user/assistant messages before the given
 * message id, in chronological order. The conversation ownership check stays in the
 * query, and the id bound excludes the current message and later concurrent messages.
 **************************************************************************************/
-func ListRecentMessagesBefore(userID uint, conversationID, beforeID int64, limit int) ([]Message, error) {
-	if limit <= 0 {
-		return []Message{}, nil
-	}
-
+func ListMessagesBefore(userID uint, conversationID, beforeID int64) ([]Message, error) {
 	rows, err := ModelsRepo.DB.Conn.Query(
 		`SELECT m.id, m.conversation_id, m.role, m.content, DATE_FORMAT(m.created_at, '%Y-%m-%d %H:%i:%s')
 		 FROM chat_messages m
 		 JOIN chat_conversations c ON c.id = m.conversation_id
 		 WHERE m.conversation_id = ? AND c.user_id = ? AND m.id < ?
 		   AND m.role IN ('user', 'assistant')
-		 ORDER BY m.id DESC LIMIT ?`, conversationID, userID, beforeID, limit)
+		 ORDER BY m.id`, conversationID, userID, beforeID)
 	if err != nil {
 		return nil, fmt.Errorf("could not list recent messages: %w", err)
 	}
 	defer rows.Close()
 
-	messages := make([]Message, 0, limit)
+	messages := make([]Message, 0)
 	for rows.Next() {
 		var message Message
 		if err := rows.Scan(&message.Id, &message.ConversationID, &message.Role, &message.Content, &message.CreatedAt); err != nil {
@@ -212,9 +211,6 @@ func ListRecentMessagesBefore(userID uint, conversationID, beforeID int64, limit
 		return nil, fmt.Errorf("could not read recent messages: %w", err)
 	}
 
-	for left, right := 0, len(messages)-1; left < right; left, right = left+1, right-1 {
-		messages[left], messages[right] = messages[right], messages[left]
-	}
 	return messages, nil
 }
 

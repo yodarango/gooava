@@ -73,6 +73,7 @@ export const API_POST_CHAT_CONVERSATIONS = API_BASE + "/chat/conversations";
 export const API_POST_CHAT_CONVERSATIONS_DELETE = API_BASE + "/chat/conversations/delete";
 export const API_GET_CHAT_MESSAGES = API_BASE + "/chat/messages";
 export const API_POST_CHAT_MESSAGES = API_BASE + "/chat/messages";
+export const API_GET_CHAT_TOKEN_USAGE = API_BASE + "/chat/token-usage";
 
 // user statuses
 export const USER_STATUS_PENDING = "pending";

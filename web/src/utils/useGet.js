@@ -53,8 +53,8 @@ export function useGet(props) {
         }
         const result = await response.json();
 
-        if (result.error) {
-          setError(result.error);
+        if (result.errors || result.error) {
+          setError(result.errors || result.error);
         }
 
         if (result.data) {

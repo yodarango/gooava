@@ -70,6 +70,7 @@ const ROUTE_POST_CHAT_CONVERSATIONS = ROUTE_API_BASE + "/chat/conversations"
 const ROUTE_POST_CHAT_CONVERSATIONS_DELETE = ROUTE_API_BASE + "/chat/conversations/delete"
 const ROUTE_GET_CHAT_MESSAGES = ROUTE_API_BASE + "/chat/messages"
 const ROUTE_POST_CHAT_MESSAGES = ROUTE_API_BASE + "/chat/messages"
+const ROUTE_GET_CHAT_TOKEN_USAGE = ROUTE_API_BASE + "/chat/token-usage"
 
 // context must have a predefined custom context key type
 type contextKey string
